@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Jupyter / Colab
+.ipynb_checkpoints/
+*.ipynb_checkpoints/
+catboost_info/
+
+# YOLO / model training outputs
+runs/
+weights/
+*.pt
+*.pth
+*.onnx
+*.engine
+*.torchscript
+*.tflite
+*.mlmodel
+
+# Datasets and archives (do not commit raw data)
+/dataset/
+/datasets/
+/data/
+/yolo_dataset/
+*.zip
+*.rar
+*.7z
+
+# Runtime data
+backend/uploads/
+backend/instance/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.tmp
+
+# Frontend dependencies and builds
+node_modules/
+frontend/dist/
+frontend/.vite/
