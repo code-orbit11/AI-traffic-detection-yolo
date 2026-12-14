@@ -1,0 +1,26 @@
+{
+  "success": true,
+  "record_id": 3,
+  "created_at": "2026-12-14 21:05:12",
+  "image": { "width": 2047, "height": 1152 },
+  "inference_ms": 38.6,
+  "detections": [
+    { "class_id": 0, "class_name": "机动车", "confidence": 0.942, "bbox": [4, 646, 690, 1150] },
+    { "class_id": 0, "class_name": "机动车", "confidence": 0.961, "bbox": [1012, 652, 1292, 768] },
+    { "class_id": 0, "class_name": "机动车", "confidence": 0.907, "bbox": [542, 598, 716, 668] },
+    { "class_id": 0, "class_name": "机动车", "confidence": 0.884, "bbox": [258, 582, 468, 646] },
+    { "class_id": 0, "class_name": "机动车", "confidence": 0.612, "bbox": [1102, 512, 1180, 552] },
+    { "class_id": 1, "class_name": "非机动车", "confidence": 0.878, "bbox": [1552, 712, 1668, 806] },
+    { "class_id": 1, "class_name": "非机动车", "confidence": 0.845, "bbox": [1802, 692, 1908, 782] },
+    { "class_id": 2, "class_name": "行人", "confidence": 0.901, "bbox": [1012, 976, 1098, 1152] },
+    { "class_id": 2, "class_name": "行人", "confidence": 0.828, "bbox": [640, 892, 726, 1108] },
+    { "class_id": 3, "class_name": "红灯", "confidence": 0.793, "bbox": [296, 412, 348, 476] },
+    { "class_id": 5, "class_name": "绿灯", "confidence": 0.714, "bbox": [1468, 348, 1514, 398] },
+    { "class_id": 6, "class_name": "交通灯关闭", "confidence": 0.583, "bbox": [1952, 504, 1998, 562] }
+  ],
+  "summary": {
+    "total": 12,
+    "counts": { "机动车": 5, "非机动车": 2, "行人": 2, "红灯": 1, "黄灯": 0, "绿灯": 1, "交通灯关闭": 1 },
+    "avg_confidence": { "机动车": 0.8612, "非机动车": 0.8615, "行人": 0.8645, "红灯": 0.793, "绿灯": 0.714, "交通灯关闭": 0.583 }
+  }
+}
