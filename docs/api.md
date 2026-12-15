@@ -132,7 +132,18 @@ GET /api/health
 }
 ```
 
-模型没加载成功时 `status` 为 `degraded`、`model.loaded` 为 `false`、`model.error` 里是原因——联调先看这里，能立刻分清是权重问题还是接口问题。
+模型没加载成功（缺权重、权重损坏、warmup 跑不动）时 `status` 为 `degraded`、`model.loaded` 为 `false`、`model.error` 里是原因。
+
+**状态码约定：**
+
+| 情况 | HTTP | body 特征 |
+| --- | --- | --- |
+| 模型可用 | `200` | `status: "ok"`，`model.loaded: true` |
+| 服务在、模型不可用 | `503` | `status: "degraded"`，`model.loaded: false`，`model.error` 带原因 |
+
+给 503 而不是 200 是刻意的：前端只按状态码判断（`app.js` 里 `status < 500` 才算已连接），
+模型坏了还回 200，界面会显示"接口已连接"，用户传了图才发现跑不了。
+想进一步区分"服务完全没起"和"服务在、模型坏了"，前端可以再读 body 的 `model.loaded`。
 
 ---
 
@@ -154,7 +165,7 @@ GET /api/health
 | 404 | 记录不存在 / 接口路径不存在 | 记录 #99 不存在 |
 | 413 | 文件超过 10MB | 图片超过 10MB 限制，请压缩后再上传 |
 | 500 | 推理或服务内部异常 | 推理失败：RuntimeError: ...（详细堆栈在后端控制台） |
-| 503 | 模型没加载成功 | 模型未加载成功：FileNotFoundError: ... |
+| 503 | 模型不可用（`/api/detect` 与 `/api/health` 都会返回这个） | 模型未加载成功：FileNotFoundError: ... |
 
 跨域：所有响应都带 `Access-Control-Allow-Origin: *`，前端另起端口或用 `file://` 打开都能连。
 

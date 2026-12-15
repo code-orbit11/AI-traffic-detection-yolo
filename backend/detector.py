@@ -82,7 +82,13 @@ class YoloDetector:
             return "cpu"
 
     def warmup(self) -> float:
-        """空跑一张图，把 BN/内存分配这些一次性开销吃掉，返回耗时（ms）。"""
+        """
+        空跑一张图，把 BN/内存分配这些一次性开销吃掉，返回耗时（ms）。
+
+        warmup 失败说明权重能读出来、但实际跑不动（显存不够、算子不支持、CUDA 初始化失败等）。
+        这种情况必须把模型一起置空降级，只记 load_error 是不行的：
+        /api/health 会继续报 loaded=true，前端以为能检测，用户传图才吃 500。
+        """
         if not self.loaded:
             return 0.0
         dummy = np.zeros((self.config.img_size, self.config.img_size, 3), dtype=np.uint8)
@@ -98,7 +104,8 @@ class YoloDetector:
                     verbose=False,
                 )
             except Exception as exc:  # noqa: BLE001
-                self.load_error = f"warmup 失败：{exc}"
+                self.model = None
+                self.load_error = f"warmup 失败，模型已降级为不可用：{type(exc).__name__}: {exc}"
         return round((time.perf_counter() - started) * 1000, 1)
 
     # ------------------------------------------------------------------ 推理

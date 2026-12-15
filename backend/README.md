@@ -118,7 +118,8 @@ python smoke_test.py -u http://127.0.0.1:5001 -i D:\pics\night.jpg
 | 现象 | 原因 / 处理 |
 | --- | --- |
 | 启动报 `Address already in use` / `10048` | 5000 端口被占。`--port 5001` 换端口，或 `netstat -ano \| findstr :5000` 找到 PID 后 `taskkill /PID <pid> /F` |
-| `/api/detect` 返回 503「模型未加载成功」 | 权重路径不对或文件损坏。看 `/api/health` 里的 `model.error`，或 `--model` 指定绝对路径 |
+| `/api/detect` 返回 503「模型未加载成功」 | 权重路径不对、文件损坏，或 warmup 跑不动（显存/算子）。看 `/api/health` 里的 `model.error`，或 `--model` 指定绝对路径 |
+| `/api/health` 返回 503 | 服务在、模型不可用（按约定故意给 503，避免前端误显示"接口已连接"）。body 里 `status: degraded` 和 `model.error` 说明原因 |
 | 第一次请求特别慢（十几秒） | 模型冷启动。已内置 warmup，若仍慢可确认磁盘不是机械盘 / 是否在跑 CPU 推理 |
 | 前端页面打开了但上传没反应 | 浏览器 F12 看请求地址。跨端口打开时用 `index.html?api=http://127.0.0.1:5000` |
 | 框的位置整体偏移 | 后端返回的是原图像素坐标 `[x1,y1,x2,y2]`，检查前端是否又按显示比例缩放过一次 |

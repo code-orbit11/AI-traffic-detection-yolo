@@ -98,15 +98,18 @@ def create_app(
     det = detector if detector is not None else YoloDetector(cfg)
     if detector is None:
         det.load()
+        # warmup 失败会把模型置空降级，所以 loaded 要在 warmup 之后再判断一次
+        warmup_ms = det.warmup() if (det.loaded and cfg.warmup) else 0.0
         if det.loaded:
-            warmup_ms = det.warmup() if cfg.warmup else 0
             logger.info(
                 "模型已加载：%s（%d 类，设备 %s，加载 %.2fs，warmup %.1fms）",
                 cfg.model_display_name, len(det.names), det.device or "-",
                 det.load_seconds, warmup_ms,
             )
         else:
-            logger.warning("模型加载失败：%s（/api/detect 会返回 503）", det.load_error)
+            logger.warning(
+                "模型不可用：%s（/api/detect 与 /api/health 都会返回 503）", det.load_error
+            )
 
     rec_store = store if store is not None else RecordStore(cfg.db_path)
     logger.info("历史记录库：%s（已有 %d 条）", cfg.db_path, rec_store.count())
@@ -140,15 +143,18 @@ def create_app(
     # ------------------------------------------------------------ 健康检查
     @app.get("/api/health")
     def api_health():
-        return jsonify(
-            {
-                "status": "ok" if det.loaded else "degraded",
-                "model": det.info(),
-                "history_count": rec_store.count(),
-                "uptime_s": round(time.time() - STARTED_AT, 1),
-                "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            }
-        )
+        payload = {
+            "status": "ok" if det.loaded else "degraded",
+            "model": det.info(),
+            "history_count": rec_store.count(),
+            "uptime_s": round(time.time() - STARTED_AT, 1),
+            "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        # 模型不可用时给 503，而不是 200：
+        # 前端只看状态码（status < 500 判定为"接口已连接"），
+        # 返回 200 会让界面显示正常，用户传了图才发现跑不了。
+        # 想区分"服务挂了"和"服务在、模型坏了"，前端可以再读 body 里的 model.loaded。
+        return jsonify(payload), (200 if det.loaded else 503)
 
     # ------------------------------------------------------------ 检测
     @app.post("/api/detect")

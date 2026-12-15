@@ -36,12 +36,14 @@ JPEG_HEADER = b"\xff\xd8\xff"
 class StubDetector:
     """假检测器：结构上跟 YoloDetector 一致，输出固定，方便断言。"""
 
-    def __init__(self, loaded: bool = True):
+    def __init__(self, loaded: bool = True, detections=None):
         self.loaded = loaded
         self.load_error = "" if loaded else "FileNotFoundError: best.pt 不存在"
         self.device = "cpu"
         self.load_seconds = 0.12
         self.names = {0: "机动车", 1: "行人", 3: "红灯"}
+        # detections=None 用默认固定结果；传 [] 就是"这张图什么都没检出"
+        self._detections = detections
 
     def info(self):
         return {
@@ -60,11 +62,14 @@ class StubDetector:
     def predict_bytes(self, data: bytes):
         if not (data.startswith(PNG_HEADER) or data.startswith(JPEG_HEADER)):
             raise ImageDecodeError("图片解码失败")
-        detections = [
-            {"class_id": 0, "class_name": "机动车", "confidence": 0.9412, "bbox": [10, 20, 110, 120]},
-            {"class_id": 1, "class_name": "行人", "confidence": 0.8031, "bbox": [200, 60, 240, 200]},
-            {"class_id": 0, "class_name": "机动车", "confidence": 0.5555, "bbox": [300, 100, 420, 240]},
-        ]
+        if self._detections is not None:
+            detections = list(self._detections)
+        else:
+            detections = [
+                {"class_id": 0, "class_name": "机动车", "confidence": 0.9412, "bbox": [10, 20, 110, 120]},
+                {"class_id": 1, "class_name": "行人", "confidence": 0.8031, "bbox": [200, 60, 240, 200]},
+                {"class_id": 0, "class_name": "机动车", "confidence": 0.5555, "bbox": [300, 100, 420, 240]},
+            ]
         return {
             "detections": detections,
             "inference_ms": 12.5,
@@ -181,6 +186,25 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(summary["counts"]["行人"], 1)
         self.assertAlmostEqual(summary["avg_confidence"]["行人"], 0.8031, places=4)
 
+    def test_empty_detection_stays_empty_list(self):
+        """没检出目标时 detections 必须是 []（不能是 null 或缺字段），历史和检测接口都一样。"""
+        client = create_app(self.cfg, detector=StubDetector(detections=[])).test_client()
+        resp = client.post(
+            "/api/detect",
+            data={"image": (io.BytesIO(PNG_HEADER + b"x"), "blank.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+        self.assertEqual(body["detections"], [])
+        self.assertEqual(body["summary"]["total"], 0)
+        self.assertEqual(body["summary"]["counts"], {})
+
+        newest = client.get("/api/history?limit=1").get_json()["items"][0]
+        self.assertIsInstance(newest["detections"], list)
+        self.assertEqual(newest["detections"], [])
+        self.assertEqual(newest["total"], 0)
+
     def test_uploaded_image_saved_and_served(self):
         body = self._post_image(PNG_HEADER + b"x" * 64).get_json()
         saved = self.cfg.upload_dir / body["image"]["filename"]
@@ -247,11 +271,80 @@ class ApiTestCase(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 503)
         self.assertIn("模型未加载", resp.get_json()["message"])
-        self.assertEqual(client.get("/api/health").get_json()["status"], "degraded")
+
+    def test_health_returns_503_when_model_missing(self):
+        """模型不可用时 health 必须给 503，否则只看状态码的前端会显示"接口已连接"。"""
+        broken = StubDetector(loaded=False)
+        client = create_app(self.cfg, detector=broken).test_client()
+        resp = client.get("/api/health")
+        self.assertEqual(resp.status_code, 503)
+        body = resp.get_json()
+        self.assertEqual(body["status"], "degraded")
+        self.assertFalse(body["model"]["loaded"])
+        self.assertTrue(body["model"]["error"])          # 原因要能看见
+
+    def test_health_returns_200_when_model_ready(self):
+        resp = self.client.get("/api/health")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json()["status"], "ok")
 
     # ------------------------------------------------------------ 纯函数
     def test_build_summary_on_empty(self):
         self.assertEqual(build_summary([]), {"total": 0, "counts": {}, "avg_confidence": {}})
+
+
+class DetectorDegradeTestCase(unittest.TestCase):
+    """warmup 挂掉时必须把模型一并置空，只记 load_error 会让 health 继续说 loaded=true。"""
+
+    @staticmethod
+    def _exploding_detector():
+        from config import Config as RealConfig
+        from detector import YoloDetector
+
+        class ExplodingModel:
+            def predict(self, *args, **kwargs):
+                raise RuntimeError("CUDA out of memory")
+
+        det = YoloDetector(RealConfig())
+        det.model = ExplodingModel()      # 假装权重已经读进来了
+        det.names = {0: "机动车"}
+        det.device = "cuda:0"
+        return det
+
+    def test_warmup_failure_degrades_detector(self):
+        det = self._exploding_detector()
+        self.assertTrue(det.loaded)
+
+        det.warmup()
+
+        self.assertFalse(det.loaded, "warmup 失败后 model 必须置空")
+        self.assertIn("warmup", det.load_error)
+        self.assertFalse(det.info()["loaded"])
+
+    def test_degraded_detector_makes_health_503_and_detect_503(self):
+        det = self._exploding_detector()
+        det.warmup()                      # 走到降级
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config()
+            cfg.upload_dir = Path(tmp) / "uploads"
+            cfg.db_path = Path(tmp) / "instance" / "t.db"
+            cfg.serve_frontend = False
+            cfg.warmup = False
+            client = create_app(cfg, detector=det).test_client()
+
+            health = client.get("/api/health")
+            self.assertEqual(health.status_code, 503)
+            self.assertEqual(health.get_json()["status"], "degraded")
+            self.assertIn("warmup", health.get_json()["model"]["error"])
+
+            resp = client.post(
+                "/api/detect",
+                data={"image": (io.BytesIO(PNG_HEADER + b"x"), "a.png")},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(resp.status_code, 503)
+            self.assertIn("模型未加载", resp.get_json()["message"])
 
 
 class ContractTestCase(unittest.TestCase):
