@@ -24,7 +24,10 @@
     activeHistoryId: null,
     busy: false,
     timer: null,
-    timerStart: 0
+    timerStart: 0,
+    seq: 0,                   // 请求序号：只有"最新一次"请求的结果才允许落到界面
+    controller: null,         // 当前请求的 AbortController，换图/清空时中断
+    tainted: false            // 图片跨域且未开 CORS：能看但导出会被浏览器拦
   };
 
   document.addEventListener('DOMContentLoaded', init);
@@ -79,6 +82,9 @@
       e.target.value = '';   // 允许连续选择同一张图
     });
 
+    // 图片加载完成后补一次尺寸信息（原图/显示尺寸只有 load 后才知道）
+    $('preview').addEventListener('load', function () { updateMeta(state.result); });
+
     $('btnUpload').addEventListener('click', function () { $('fileInput').click(); });
     $('btnDemo').addEventListener('click', function (e) { e.stopPropagation(); loadDemo(); });
     $('btnReset').addEventListener('click', resetView);
@@ -92,6 +98,13 @@
     });
 
     $('mockToggle').addEventListener('change', function (e) {
+      // 检测进行中不允许切模式：切了之后在途响应会落到错误的模式下
+      if (state.busy) {
+        e.target.checked = state.mode === 'mock';
+        toast('正在检测中，请等本次结果返回后再切换模式', 'warn');
+        return;
+      }
+      cancelPending();
       state.mode = e.target.checked ? 'mock' : 'api';
       if (state.mode === 'mock') {
         setApiState('mock');
@@ -127,7 +140,7 @@
     // 整页拖拽上传
     var dragDepth = 0;
     window.addEventListener('dragenter', function (e) {
-      if (!hasFile(e)) return;
+      if (!hasFile(e) || state.busy) return;
       e.preventDefault();
       dragDepth++;
       $('dropZone').classList.add('is-dragover');
@@ -147,12 +160,15 @@
       e.preventDefault();
       dragDepth = 0;
       $('dropZone').classList.remove('is-dragover');
+      // 检测进行中禁止换图：否则旧响应回来会盖到新图上
+      if (state.busy) { toast('正在检测中，请等本次结果返回后再换图', 'warn'); return; }
       handleFiles(e.dataTransfer.files);
     });
 
     // Ctrl+V 粘贴截图/图片
     window.addEventListener('paste', function (e) {
       if (!e.clipboardData) return;
+      if (state.busy) { toast('正在检测中，请等本次结果返回后再换图', 'warn'); return; }
       var files = e.clipboardData.files;
       if (files && files.length) {
         handleFiles(files);
@@ -176,6 +192,11 @@
   /* ============================ 上传与校验 ============================ */
   function handleFiles(files) {
     if (!files || !files.length) return;
+    // 双保险：拖拽/粘贴入口已拦，这里再拦一次，防止别处误调
+    if (state.busy) {
+      toast('正在检测中，请等本次结果返回后再换图', 'warn');
+      return;
+    }
     var file = files[0];
 
     var okType = cfg.ACCEPT_MIME.indexOf(file.type) !== -1;
@@ -208,7 +229,7 @@
         state.objectUrl = null;
       }
     }
-    img.src = src;
+    setImageSrc(src);
 
     $('dropZone').hidden = true;
     $('stageWrap').hidden = false;
@@ -221,7 +242,52 @@
     updateMeta();
   }
 
+  /**
+   * 设置图片地址，并处理跨域：
+   * 前后端分端口部署时图片来自另一个源，浏览器会把 canvas 标成"被污染"，
+   * toDataURL() 直接抛 SecurityError。给 <img> 加 crossorigin=anonymous 后，
+   * 只要服务端返回了 CORS 头，画布就能正常导出像素。
+   * 如果服务端没配 CORS，带 crossorigin 的图片会直接加载失败——此时降级为
+   * 普通加载（图能看、框能画，只是导出受限），并提示原因。
+   */
+  function setImageSrc(src) {
+    var img = $('preview');
+    var needCors = /^https?:/i.test(src) && isCrossOrigin(src);
+    state.tainted = false;
+
+    img.onerror = function () {
+      if (img.hasAttribute('crossorigin')) {
+        state.tainted = true;
+        img.removeAttribute('crossorigin');
+        img.src = src;
+        toast('图片跨域且服务端未返回 CORS 头：可以正常查看检测结果，但导出结果图会被浏览器限制', 'warn', 5600);
+      } else if (src) {
+        toast('图片加载失败：地址可能已失效（历史记录建议由后端返回持久化 image_url）', 'error', 5200);
+      }
+    };
+
+    if (needCors) {
+      img.setAttribute('crossorigin', 'anonymous');
+    } else {
+      img.removeAttribute('crossorigin');
+    }
+    img.src = src;
+  }
+
+  function isCrossOrigin(src) {
+    try {
+      return new URL(src, location.href).origin !== location.origin;
+    } catch (e) {
+      return true;
+    }
+  }
+
   function resetView() {
+    if (state.busy) {
+      toast('正在检测中，请等本次结果返回后再清空', 'warn');
+      return;
+    }
+    cancelPending();
     if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
     state.objectUrl = null;
     state.file = null;
@@ -238,9 +304,25 @@
     renderStats([]);
   }
 
+  /** 让在途请求过期并中断：换图 / 清空 / 切模式时调用，防止旧响应写回新状态 */
+  function cancelPending() {
+    state.seq += 1;
+    if (state.controller) {
+      try { state.controller.abort(); } catch (e) { /* 忽略 */ }
+      state.controller = null;
+    }
+    if (state.busy) setBusy(false);
+  }
+
   /* ============================ 推理 ============================ */
   function detect(file) {
     if (state.busy) return;
+
+    // 请求序号 + AbortController 双保险：
+    // 序号负责"丢弃过期响应"，AbortController 负责"尽快中断在网络层的请求"
+    var seq = ++state.seq;
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    state.controller = controller;
     setBusy(true);
 
     var promise;
@@ -249,15 +331,16 @@
         .then(function (payload) { return MockData.delay(780).then(function () { return payload; }); })
         .then(function (payload) { return window.ApiNormalize.detect(payload); });
     } else {
-      promise = api.detect(file);
+      promise = api.detect(file, controller ? controller.signal : null);
     }
 
     promise.then(function (result) {
+      if (seq !== state.seq) return;          // 期间换过图/清空过，丢弃
       state.result = result;
       setApiState(state.mode === 'mock' ? 'mock' : 'ok');
       renderer.setData(result.detections);
       updateMeta(result);
-      prependHistory(result);
+      afterDetect(result);
 
       if (!result.detections.length) {
         toast('未检测到目标：可尝试降低置信度阈值，或换一张目标更清晰的图片', 'warn');
@@ -265,18 +348,42 @@
         toast('检测完成，共 ' + result.detections.length + ' 个目标', 'ok');
       }
     }).catch(function (err) {
+      if (seq !== state.seq) return;                // 过期请求的错误也不打扰用户
+      if (err && err.name === 'AbortError') return; // 主动中断
       if (state.mode !== 'mock') setApiState('err');
       toast((err && err.message) || '检测失败，请检查后端服务是否启动', 'error', 6000);
     }).then(function () {
+      if (seq !== state.seq) return;
+      state.controller = null;
       setBusy(false);
     });
+  }
+
+  /**
+   * 检测成功后的历史记录处理：
+   * 只有拿到"后端可访问"的 image_url 才直接写进列表；没给就重新拉 /api/history。
+   * 原因：本地 blob: 地址在换图/清空时会被 revoke，写进历史后缩略图必然变白。
+   */
+  function afterDetect(result) {
+    if (result.imageUrl || state.mode === 'mock') {
+      prependHistory(result);
+      return;
+    }
+    loadHistory(false);
   }
 
   function setBusy(busy) {
     state.busy = busy;
     var box = $('loading');
     box.hidden = !busy;
+
+    // 检测期间锁住所有会改变"当前图片"的入口：上传、示例图、清空、模式切换
     $('btnChoose').disabled = busy;
+    $('btnDemo').disabled = busy;
+    $('btnUpload').disabled = busy;
+    $('btnReset').disabled = busy || !$('preview').getAttribute('src');
+    $('mockToggle').disabled = busy;
+    $('dropZone').classList.toggle('is-busy', busy);
 
     if (busy) {
       state.timerStart = Date.now();
@@ -305,10 +412,6 @@
       if (result.recordId != null) parts.push('记录 #' + result.recordId);
     }
     $('imgMeta').textContent = parts.join('  ·  ');
-
-    // 图片加载完成后尺寸才准，再补一次
-    if (img.complete) return;
-    img.onload = function () { updateMeta(state.result); };
   }
 
   /* ============================ 统计面板 ============================ */
@@ -390,6 +493,10 @@
 
     api.history(cfg.HISTORY_LIMIT).then(function (items) {
       state.history = items.slice(0, cfg.HISTORY_LIMIT);
+      // 刚检测完的记录高亮选中，用户能看出历史已刷新到最新一条
+      if (state.result && state.result.recordId != null) {
+        state.activeHistoryId = state.result.recordId;
+      }
       renderHistory();
       if (showToast) toast(state.history.length ? '已刷新历史记录' : '暂无历史记录', state.history.length ? 'ok' : 'warn');
     }).catch(function () {
@@ -400,9 +507,16 @@
 
   function prependHistory(result) {
     var now = new Date();
+    // 注意：这里绝不能用 state.objectUrl（blob:）兜底，
+    // 一旦换图/清空触发 revokeObjectURL，历史缩略图与回看都会变成裂图。
+    var url = result.imageUrl || (state.mode === 'mock' ? MockData.demoImage : '');
+    if (!url) {
+      loadHistory(false);   // 交给后端地址
+      return;
+    }
     var item = {
       id: result.recordId != null ? result.recordId : 'local-' + now.getTime(),
-      imageUrl: result.imageUrl || state.objectUrl || $('preview').src,
+      imageUrl: url,
       createdAt: result.createdAt || fmtTime(now),
       detections: result.detections,
       total: result.detections.length
@@ -431,6 +545,15 @@
           '<span class="history__count">' + (it.total != null ? it.total : it.detections.length) + ' 个</span>' +
         '</li>';
     }).join('');
+
+    // 缩略图加载失败（例如历史里存了已失效的地址）时给个占位，别显示裂图
+    Array.prototype.forEach.call(box.querySelectorAll('.history__thumb'), function (img) {
+      img.addEventListener('error', function () {
+        img.classList.add('is-broken');
+        img.removeAttribute('src');
+        img.alt = '图片已失效';
+      });
+    });
   }
 
   function loadRecord(item) {
@@ -456,6 +579,10 @@
       toast('请先检测一张图片', 'warn');
       return;
     }
+    if (state.tainted) {
+      toast('该图片来自跨域且服务端未返回 CORS 头，浏览器禁止读取像素。请让后端为 /uploads 返回 Access-Control-Allow-Origin，或改为同域托管前端', 'error', 6800);
+      return;
+    }
     var off = renderer.exportCanvas();
     if (!off) { toast('导出失败：图片尚未加载完成', 'error'); return; }
     try {
@@ -467,7 +594,7 @@
       a.click();
       toast('已导出原图分辨率的结果图', 'ok');
     } catch (e) {
-      toast('导出失败：图片与页面不同源时 Canvas 被浏览器保护，无法读取像素', 'error', 5600);
+      toast('导出失败：画布被跨域图片污染（SecurityError）。解决办法：后端 /uploads 返回 CORS 头，或前端与后端同域部署', 'error', 6800);
     }
   }
 

@@ -194,6 +194,8 @@ h1, h2 { margin: 0; font-weight: 600; }
   background: #eff6ff;
   box-shadow: inset 0 0 0 3px rgba(37, 99, 235, .08);
 }
+/* 检测进行中：整块上传区不可点、不可拖，避免"边检测边换图" */
+.dropzone.is-busy { opacity: .55; pointer-events: none; }
 .dropzone__icon { color: #94a9c9; margin-bottom: 8px; }
 .dropzone__title { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--ink); }
 .dropzone__sub { margin: 0 0 18px; font-size: 12.5px; color: var(--muted); }
@@ -352,6 +354,10 @@ h1, h2 { margin: 0; font-weight: 600; }
   border-radius: 6px;
   background: #e2e8f0;
   display: block;
+}
+/* 历史地址失效时的占位（斜纹），不显示浏览器裂图图标 */
+.history__thumb.is-broken {
+  background: repeating-linear-gradient(45deg, #eef2f7, #eef2f7 6px, #e2e8f0 6px, #e2e8f0 12px);
 }
 .history__meta { min-width: 0; }
 .history__title { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); }

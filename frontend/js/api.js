@@ -22,6 +22,44 @@
     return promiseFactory(controller.signal).finally(function () { clearTimeout(timer); });
   }
 
+  /** 合并两个 AbortSignal（超时信号 + 业务侧取消信号） */
+  function mergeSignals(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+      return AbortSignal.any([a, b]);
+    }
+    var ctrl = new AbortController();
+    function onAbort() { ctrl.abort(); }
+    if (a.aborted || b.aborted) { ctrl.abort(); return ctrl.signal; }
+    a.addEventListener('abort', onAbort);
+    b.addEventListener('abort', onAbort);
+    return ctrl.signal;
+  }
+
+  /**
+   * 读取错误响应体里的提示文案。
+   * 接口约定是 4xx/5xx 返回 {success:false, message:"..."}，
+   * 直接抛 "HTTP 400" 会把后端给用户看的中文提示丢掉，这里先解析再抛。
+   */
+  function readErrorMessage(res, fallback) {
+    return res.text().then(function (text) {
+      var msg = '';
+      if (text) {
+        try {
+          var body = JSON.parse(text);
+          msg = body && (body.message || body.msg || body.error);
+        } catch (e) {
+          // 不是 JSON（例如 Flask 默认 HTML 错误页）：剥掉标签取一小段可读文本
+          msg = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+        }
+      }
+      var err = new Error(msg || fallback);
+      err.status = res.status;
+      return err;
+    });
+  }
+
   function toNumber(v, fallback) {
     var n = Number(v);
     return isNaN(n) ? (fallback === undefined ? 0 : fallback) : n;
@@ -118,15 +156,27 @@
 
   function ApiClient() {}
 
-  ApiClient.prototype.detect = function (file) {
+  ApiClient.prototype.detect = function (file, externalSignal) {
     var form = new FormData();
     form.append(cfg.UPLOAD_FIELD, file, file.name || 'upload.jpg');
 
-    return withTimeout(function (signal) {
-      return fetch(url(cfg.DETECT_PATH), { method: 'POST', body: form, signal: signal });
-    }, cfg.REQUEST_TIMEOUT).then(function (res) {
+    var ctrl = new AbortController();
+    var timedOut = false;
+    var timer = setTimeout(function () {
+      timedOut = true;
+      ctrl.abort();
+    }, cfg.REQUEST_TIMEOUT);
+
+    return fetch(url(cfg.DETECT_PATH), {
+      method: 'POST',
+      body: form,
+      signal: mergeSignals(ctrl.signal, externalSignal)
+    }).then(function (res) {
       if (!res.ok) {
-        throw new Error('检测接口返回 HTTP ' + res.status + (res.status === 413 ? '（图片超过后端大小限制）' : ''));
+        // 先读后端的中文 message，再抛；避免 400/413/500 的真实原因被 "HTTP xxx" 盖住
+        var fallback = '检测接口返回 HTTP ' + res.status +
+          (res.status === 413 ? '（图片超过后端大小限制）' : (res.status === 400 ? '（请求参数有误）' : ''));
+        return readErrorMessage(res, fallback).then(function (err) { throw err; });
       }
       return res.json();
     }).then(function (raw) {
@@ -141,9 +191,17 @@
       return data;
     }).catch(function (err) {
       if (err && err.name === 'AbortError') {
-        throw new Error('推理超时（' + Math.round(cfg.REQUEST_TIMEOUT / 1000) + 's），请确认后端已加载模型');
+        if (timedOut) {
+          var e = new Error('推理超时（' + Math.round(cfg.REQUEST_TIMEOUT / 1000) + 's），请确认后端已加载模型');
+          e.name = 'TimeoutError';
+          throw e;
+        }
+        // 业务侧主动取消（换图/清空）：原样抛出，由调用方按请求序号静默丢弃
+        throw err;
       }
       throw err;
+    }).finally(function () {
+      clearTimeout(timer);
     });
   };
 
@@ -152,7 +210,10 @@
     return withTimeout(function (signal) {
       return fetch(url(cfg.HISTORY_PATH) + '?limit=' + n, { signal: signal });
     }, 15000).then(function (res) {
-      if (!res.ok) throw new Error('历史接口返回 HTTP ' + res.status);
+      if (!res.ok) {
+        return readErrorMessage(res, '历史接口返回 HTTP ' + res.status)
+          .then(function (err) { throw err; });
+      }
       return res.json();
     }).then(normalizeHistory);
   };
