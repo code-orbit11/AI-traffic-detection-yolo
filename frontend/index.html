@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>交通场景目标检测与可视化系统</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-size='14' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EY8%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__mark">Y8</span>
+      <div class="brand__text">
+        <h1>交通场景目标检测与可视化系统</h1>
+        <p>YOLOv8 推理 · 前端可视化模块（任务C）</p>
+      </div>
+    </div>
+    <div class="topbar__right">
+      <span id="apiState" class="pill pill--idle" title="后端接口连接状态">接口未连接</span>
+      <label class="switch" title="后端未启动或答辩现场应急时可打开：使用手写假 JSON 完整演示流程">
+        <input type="checkbox" id="mockToggle" />
+        <span class="switch__track"><span class="switch__thumb"></span></span>
+        <span class="switch__label">离线演示</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ============ 左：上传 + 可视化 ============ -->
+    <section class="panel panel--viewer">
+      <div class="panel__head">
+        <h2>检测结果</h2>
+        <div class="toolbar">
+          <button id="btnUpload" class="btn btn--ghost" type="button">重新上传</button>
+          <button id="btnDownload" class="btn btn--ghost" type="button" disabled>下载结果图</button>
+          <button id="btnReset" class="btn btn--ghost" type="button" disabled>清空</button>
+        </div>
+      </div>
+
+      <!-- 上传区（未选图片时显示） -->
+      <div id="dropZone" class="dropzone" tabindex="0" role="button"
+           aria-label="上传图片：点击选择、拖拽文件到此处，或按 Ctrl+V 粘贴">
+        <div class="dropzone__icon" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor" stroke-width="2.4"
+               stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="10" width="36" height="28" rx="4" />
+            <circle cx="17" cy="20" r="3.2" />
+            <path d="M8 33l10-9 7 6 5-4 10 7" />
+          </svg>
+        </div>
+        <p class="dropzone__title">把交通场景图片拖到这里</p>
+        <p class="dropzone__sub">或点击选择文件 / Ctrl+V 粘贴 &nbsp;·&nbsp; 支持 JPG、PNG、WEBP、BMP，单张 ≤ 10MB</p>
+        <div class="dropzone__actions">
+          <button id="btnChoose" class="btn btn--primary" type="button">选择图片</button>
+          <button id="btnDemo" class="btn btn--ghost" type="button">载入示例图</button>
+        </div>
+      </div>
+
+      <!-- 结果区（选图后显示） -->
+      <div id="stageWrap" class="stage-wrap" hidden>
+        <div id="stage" class="stage">
+          <img id="preview" alt="待检测的交通场景图片" />
+          <canvas id="overlay" aria-label="检测框图层"></canvas>
+          <div id="loading" class="stage__loading" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="loadingText">正在推理…</span>
+          </div>
+        </div>
+        <p id="imgMeta" class="stage__meta"></p>
+      </div>
+
+      <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" hidden />
+    </section>
+
+    <!-- ============ 右：统计 + 历史 ============ -->
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel__head">
+          <h2>类别统计</h2>
+          <span id="totalBadge" class="badge">0 个目标</span>
+        </div>
+
+        <div class="threshold">
+          <div class="threshold__row">
+            <label for="threshold">置信度阈值</label>
+            <b id="thVal">0.25</b>
+          </div>
+          <input id="threshold" type="range" min="0" max="0.95" step="0.05" value="0.25" />
+          <p class="threshold__hint">低于阈值的目标不绘制、不计入统计</p>
+        </div>
+
+        <div id="statsList" class="stats">
+          <p class="empty">上传图片后显示各类别数量与平均置信度</p>
+        </div>
+        <p class="legend-hint" id="legend">点击类别行可隐藏 / 恢复该类目标</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel__head">
+          <h2>历史记录</h2>
+          <button id="btnRefresh" class="btn btn--ghost btn--sm" type="button">刷新</button>
+        </div>
+        <ul id="historyList" class="history">
+          <li class="empty">暂无记录</li>
+        </ul>
+      </section>
+
+      <p class="footnote">
+        接口：<code id="apiInfo">同域部署</code>
+      </p>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/classes.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

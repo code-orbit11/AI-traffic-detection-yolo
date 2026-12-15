@@ -1,0 +1,174 @@
+/**
+ * 后端接口封装
+ * ===========================================================
+ * 设计要点（联调时最有用）：
+ * 1. 统一超时：AbortController + setTimeout，避免接口卡死时页面一直转圈；
+ * 2. 统一错误：网络错误 / 非 2xx / JSON 解析失败，都转成 {ok:false, message}
+ *    的中文提示，交给 UI 弹 toast，不用在每个调用处写 try-catch；
+ * 3. 结构兼容：后端字段名可能叫 detections / objects / results，
+ *    置信度可能叫 confidence / score / conf —— 这里做一次归一化，
+ *    后端只要有一个能吃上的字段，页面就能跑起来，联调当天能省几小时。
+ */
+(function () {
+  var cfg = window.APP_CONFIG;
+
+  function url(path) {
+    return (cfg.API_BASE || '') + path;
+  }
+
+  function withTimeout(promiseFactory, ms) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, ms);
+    return promiseFactory(controller.signal).finally(function () { clearTimeout(timer); });
+  }
+
+  function toNumber(v, fallback) {
+    var n = Number(v);
+    return isNaN(n) ? (fallback === undefined ? 0 : fallback) : n;
+  }
+
+  /** 单个检测目标归一化 */
+  function normalizeDetection(d) {
+    var cls = window.TrafficClasses.resolve(d);
+    var conf = d.confidence;
+    if (conf == null) conf = d.score;
+    if (conf == null) conf = d.conf;
+    return {
+      raw: d,
+      class_id: d.class_id != null ? d.class_id : d.cls_id,
+      class_name: cls.zh,
+      class_color: cls.color,
+      class_key: cls.id,
+      confidence: toNumber(conf, 0),
+      bbox: d.bbox || d.box || (d.x1 != null ? [d.x1, d.y1, d.x2, d.y2] : null)
+    };
+  }
+
+  /** 类别统计（后端没给 summary 时前端自己算） */
+  function buildSummary(dets) {
+    var counts = {};
+    var confSum = {};
+    dets.forEach(function (d) {
+      var k = d.class_name;
+      counts[k] = (counts[k] || 0) + 1;
+      confSum[k] = (confSum[k] || 0) + d.confidence;
+    });
+    var avg = {};
+    Object.keys(counts).forEach(function (k) {
+      avg[k] = +(confSum[k] / counts[k]).toFixed(4);
+    });
+    return { total: dets.length, counts: counts, avg_confidence: avg };
+  }
+
+  /**
+   * 归一化 /api/detect 返回
+   * 期望结构（已写进 docs/api-contract.md）：
+   * { success, image:{width,height}, detections:[{class_name,confidence,bbox}], summary:{}, inference_ms }
+   */
+  function normalizeDetect(raw) {
+    var list = raw.detections || raw.objects || raw.results || raw.data || raw.predictions;
+    if (!Array.isArray(list) && raw.data && Array.isArray(raw.data.detections)) {
+      list = raw.data.detections;
+    }
+    if (!Array.isArray(list)) list = [];
+
+    var dets = list.map(normalizeDetection).filter(function (d) { return !!d.bbox; });
+    var summary = raw.summary && typeof raw.summary === 'object' ? raw.summary : buildSummary(dets);
+
+    return {
+      detections: dets,
+      summary: {
+        total: toNumber(summary.total, dets.length),
+        counts: summary.counts || buildSummary(dets).counts,
+        avg_confidence: summary.avg_confidence || summary.avg_conf || buildSummary(dets).avg_confidence
+      },
+      inferenceMs: raw.inference_ms != null ? raw.inference_ms
+        : (raw.inferenceMs != null ? raw.inferenceMs : (raw.elapsed_ms != null ? raw.elapsed_ms : null)),
+      image: raw.image || raw.image_size || null,
+      recordId: raw.record_id != null ? raw.record_id : (raw.id != null ? raw.id : null),
+      createdAt: raw.created_at || raw.createdAt || raw.timestamp || null,
+      imageUrl: raw.image_url || raw.imageUrl || null
+    };
+  }
+
+  function normalizeHistory(raw) {
+    var items = raw.items || raw.records || raw.history || raw.data || raw.results;
+    if (items && !Array.isArray(items) && Array.isArray(items.items)) items = items.items;
+    if (!Array.isArray(items)) items = [];
+
+    var base = cfg.API_BASE || '';
+    return items.map(function (it, idx) {
+      var dets = Array.isArray(it.detections) ? it.detections
+        : (Array.isArray(it.result && it.result.detections) ? it.result.detections : []);
+      var url = it.image_url || it.imageUrl || it.image_path || it.image || it.path || '';
+      // 后端一般返回 /uploads/xxx.jpg 这种相对路径，这里补全成可访问地址
+      if (url && !/^(https?:|data:|blob:)/.test(url)) {
+        url = (url.charAt(0) === '/' ? base : base + '/') + url.replace(/^\.?\//, '');
+      }
+      return {
+        id: it.id != null ? it.id : (it.record_id != null ? it.record_id : idx),
+        imageUrl: url,
+        createdAt: it.created_at || it.createdAt || it.timestamp || it.time || '',
+        detections: dets,
+        total: it.total != null ? it.total : (it.summary && it.summary.total) || dets.length,
+        summary: it.summary || null
+      };
+    });
+  }
+
+  function ApiClient() {}
+
+  ApiClient.prototype.detect = function (file) {
+    var form = new FormData();
+    form.append(cfg.UPLOAD_FIELD, file, file.name || 'upload.jpg');
+
+    return withTimeout(function (signal) {
+      return fetch(url(cfg.DETECT_PATH), { method: 'POST', body: form, signal: signal });
+    }, cfg.REQUEST_TIMEOUT).then(function (res) {
+      if (!res.ok) {
+        throw new Error('检测接口返回 HTTP ' + res.status + (res.status === 413 ? '（图片超过后端大小限制）' : ''));
+      }
+      return res.json();
+    }).then(function (raw) {
+      if (raw && raw.success === false) {
+        throw new Error(raw.message || raw.error || '后端返回失败');
+      }
+      var data = normalizeDetect(raw || {});
+      if (!data.detections.length) {
+        // 不是错误，只是这一张图没检出目标，交给 UI 提示
+        data.empty = true;
+      }
+      return data;
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error('推理超时（' + Math.round(cfg.REQUEST_TIMEOUT / 1000) + 's），请确认后端已加载模型');
+      }
+      throw err;
+    });
+  };
+
+  ApiClient.prototype.history = function (limit) {
+    var n = limit || cfg.HISTORY_LIMIT;
+    return withTimeout(function (signal) {
+      return fetch(url(cfg.HISTORY_PATH) + '?limit=' + n, { signal: signal });
+    }, 15000).then(function (res) {
+      if (!res.ok) throw new Error('历史接口返回 HTTP ' + res.status);
+      return res.json();
+    }).then(normalizeHistory);
+  };
+
+  /**
+   * 连通性探测：只要拿到了 HTTP 响应就说明服务在跑。
+   * 返回状态码，404 表示「服务在、但没实现 /api/health」，不应误判为断连。
+   */
+  ApiClient.prototype.health = function () {
+    return withTimeout(function (signal) {
+      return fetch(url(cfg.HEALTH_PATH), { signal: signal, cache: 'no-store' });
+    }, 5000).then(function (res) {
+      return res.status;
+    });
+  };
+
+  window.ApiClient = ApiClient;
+  window.ApiNormalize = { detect: normalizeDetect, history: normalizeHistory };
+})();
