@@ -1,0 +1,59 @@
+{
+  "success": true,
+  "record_id": 4,
+  "created_at": "2026-12-15 19:55:23",
+  "image": {
+    "width": 2047,
+    "height": 1152,
+    "filename": "20261215_195523_b92fbc3e.jpg",
+    "bytes": 3533766
+  },
+  "image_url": "/uploads/20261215_195523_b92fbc3e.jpg",
+  "model": "yolov8n.pt",
+  "inference_ms": 84.5,
+  "detections": [
+    {
+      "class_id": 5,
+      "class_name": "bus",
+      "confidence": 0.9309,
+      "bbox": [1, 621, 664, 1141]
+    },
+    {
+      "class_id": 0,
+      "class_name": "person",
+      "confidence": 0.8219,
+      "bbox": [990, 979, 1091, 1151]
+    },
+    {
+      "class_id": 2,
+      "class_name": "car",
+      "confidence": 0.8124,
+      "bbox": [1003, 650, 1279, 743]
+    },
+    {
+      "class_id": 2,
+      "class_name": "car",
+      "confidence": 0.7356,
+      "bbox": [260, 574, 455, 636]
+    },
+    {
+      "class_id": 2,
+      "class_name": "car",
+      "confidence": 0.6678,
+      "bbox": [896, 540, 970, 584]
+    }
+  ],
+  "summary": {
+    "total": 5,
+    "counts": {
+      "bus": 1,
+      "person": 1,
+      "car": 3
+    },
+    "avg_confidence": {
+      "bus": 0.9309,
+      "person": 0.8219,
+      "car": 0.7386
+    }
+  }
+}

@@ -81,21 +81,30 @@ dataset/
 
 ## 快速开始
 
-> 环境安装、模型权重放置和启动命令待 D、B 补充。
+> 完整的环境安装（含 Colab、CUDA 检查）见 D 的环境配置文档；下面是后端跑通的最小步骤。
 
 ```bash
 # 1. 克隆仓库
 git clone https://github.com/code-orbit11/AI-traffic-detection-yolo.git
 cd AI-traffic-detection-yolo
 
-# 2. 创建并激活虚拟环境（待补充）
+# 2. 创建并激活虚拟环境
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1        # macOS/Linux: source .venv/bin/activate
 
-# 3. 安装依赖（待补充）
+# 3. 安装依赖
+pip install -r requirements.txt
 
-# 4. 启动后端（待补充）
+# 4. 启动后端（同时托管 frontend/，无需另起前端服务）
+python app.py
 
-# 5. 打开前端页面（待补充）
+# 5. 浏览器打开
+#    http://127.0.0.1:5000/
 ```
+
+权重：默认加载 `backend/weights/best.pt`；没有则退回官方 `yolov8n.pt`（首次自动下载）。
+接口细节见 [docs/api.md](docs/api.md)，联调自检用 `python backend/smoke_test.py`。
 
 ## 团队分工
 
@@ -111,9 +120,9 @@ cd AI-traffic-detection-yolo
 ## 文档
 
 - [文档索引](docs/README.md)
+- [API 接口文档](docs/api.md)（B 已完成）
 - 需求分析与系统设计：待补充
 - 环境配置与操作手册：待补充
-- API 接口文档：待补充
 
 ## 提交检查
 

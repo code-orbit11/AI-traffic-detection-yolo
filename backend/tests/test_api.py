@@ -1,0 +1,272 @@
+# -*- coding: utf-8 -*-
+"""
+接口单测（不需要 torch / 权重，秒级跑完）
+===========================================================
+用一个假检测器替换真实模型，专门守「接口契约」这件事：
+字段名、状态码、中文提示、bbox 是像素坐标、历史记录带 detections。
+
+为什么值得单独写：分工里 B 第 4–7 天要求「A 的 best.pt 到位后回归测试一遍，
+确认换权重后 JSON 格式不变」。权重换了模型输出会变，但接口结构必须不变，
+这套用例就是那条基线——换权重后 `python -m unittest discover -s tests` 跑一遍，
+全绿就说明前端不用改。
+
+跑法（在 backend 目录）：
+    python -m unittest discover -s tests -v
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from config import Config  # noqa: E402
+from detector import ImageDecodeError  # noqa: E402
+from app import build_summary, create_app  # noqa: E402
+
+PNG_HEADER = b"\x89PNG\r\n\x1a\n"
+JPEG_HEADER = b"\xff\xd8\xff"
+
+
+class StubDetector:
+    """假检测器：结构上跟 YoloDetector 一致，输出固定，方便断言。"""
+
+    def __init__(self, loaded: bool = True):
+        self.loaded = loaded
+        self.load_error = "" if loaded else "FileNotFoundError: best.pt 不存在"
+        self.device = "cpu"
+        self.load_seconds = 0.12
+        self.names = {0: "机动车", 1: "行人", 3: "红灯"}
+
+    def info(self):
+        return {
+            "path": "stub.pt",
+            "name": "stub.pt",
+            "loaded": self.loaded,
+            "device": self.device,
+            "img_size": 640,
+            "conf_threshold": 0.25,
+            "iou_threshold": 0.45,
+            "classes": {str(k): v for k, v in self.names.items()},
+            "load_seconds": self.load_seconds,
+            "error": self.load_error,
+        }
+
+    def predict_bytes(self, data: bytes):
+        if not (data.startswith(PNG_HEADER) or data.startswith(JPEG_HEADER)):
+            raise ImageDecodeError("图片解码失败")
+        detections = [
+            {"class_id": 0, "class_name": "机动车", "confidence": 0.9412, "bbox": [10, 20, 110, 120]},
+            {"class_id": 1, "class_name": "行人", "confidence": 0.8031, "bbox": [200, 60, 240, 200]},
+            {"class_id": 0, "class_name": "机动车", "confidence": 0.5555, "bbox": [300, 100, 420, 240]},
+        ]
+        return {
+            "detections": detections,
+            "inference_ms": 12.5,
+            "image": {"width": 640, "height": 480},
+            "model": "stub.pt",
+        }
+
+
+class ApiTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        tmp_path = Path(self.tmp.name)
+        self.cfg = Config()
+        self.cfg.upload_dir = tmp_path / "uploads"
+        self.cfg.db_path = tmp_path / "instance" / "test.db"
+        self.cfg.serve_frontend = False
+        self.cfg.warmup = False
+        self.detector = StubDetector()
+        self.app = create_app(self.cfg, detector=self.detector)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    # ------------------------------------------------------------ 工具
+    def _post_image(self, content: bytes, filename: str = "street.png", field: str = "image"):
+        return self.client.post(
+            "/api/detect",
+            data={field: (io.BytesIO(content), filename)},
+            content_type="multipart/form-data",
+        )
+
+    # ------------------------------------------------------------ 健康检查
+    def test_health_ok(self):
+        resp = self.client.get("/api/health")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+        self.assertEqual(body["status"], "ok")
+        self.assertTrue(body["model"]["loaded"])
+        self.assertIn("机动车", body["model"]["classes"].values())
+
+    # ------------------------------------------------------------ 参数校验
+    def test_detect_requires_image_field(self):
+        resp = self.client.post("/api/detect", data={}, content_type="multipart/form-data")
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.get_json()["success"])
+        self.assertIn("缺少图片字段", resp.get_json()["message"])
+
+    def test_detect_rejects_bad_extension(self):
+        resp = self._post_image(b"hello", filename="notes.txt")
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("格式不支持", resp.get_json()["message"])
+
+    def test_detect_rejects_empty_file(self):
+        resp = self._post_image(b"", filename="empty.png")
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("空", resp.get_json()["message"])
+
+    def test_detect_rejects_oversized_file(self):
+        too_big = PNG_HEADER + b"0" * (self.cfg.max_upload_bytes + 1024)
+        resp = self._post_image(too_big)
+        self.assertEqual(resp.status_code, 413)
+        self.assertIn("10MB", resp.get_json()["message"])
+
+    def test_detect_rejects_undecodable_image(self):
+        resp = self._post_image(b"not really an image", filename="fake.png")
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("无法解析", resp.get_json()["message"])
+
+    def test_detect_accepts_file_field_name(self):
+        """前端如果把字段名叫 file，后端也应吃下（少一次联调往返）。"""
+        resp = self._post_image(PNG_HEADER + b"x" * 64, field="file")
+        self.assertEqual(resp.status_code, 200)
+
+    # ------------------------------------------------------------ 成功响应结构
+    def test_detect_response_shape(self):
+        resp = self._post_image(PNG_HEADER + b"x" * 128, filename="street.png")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.get_json()
+
+        for key in ("success", "record_id", "created_at", "image", "image_url",
+                    "inference_ms", "detections", "summary", "model"):
+            self.assertIn(key, body, f"响应缺少字段 {key}")
+
+        self.assertTrue(body["success"])
+        self.assertIsInstance(body["record_id"], int)
+        self.assertEqual(body["image"]["width"], 640)
+        self.assertEqual(body["image"]["height"], 480)
+        self.assertTrue(body["image_url"].startswith("/uploads/"))
+
+        self.assertEqual(len(body["detections"]), 3)
+        for det in body["detections"]:
+            self.assertIn("class_id", det)
+            self.assertIn("class_name", det)
+            self.assertIn("confidence", det)
+            self.assertIn("bbox", det)
+            self.assertIsInstance(det["class_id"], int)
+            self.assertGreaterEqual(det["confidence"], 0.0)
+            self.assertLessEqual(det["confidence"], 1.0)
+            self.assertEqual(len(det["bbox"]), 4)
+            for value in det["bbox"]:
+                self.assertIsInstance(value, int)      # 像素坐标，不是归一化浮点
+            x1, y1, x2, y2 = det["bbox"]
+            self.assertLess(x1, x2)
+            self.assertLess(y1, y2)
+            self.assertLessEqual(x2, 640)              # 不越界
+            self.assertLessEqual(y2, 480)
+
+    def test_summary_matches_detections(self):
+        body = self._post_image(PNG_HEADER + b"x" * 64).get_json()
+        summary = body["summary"]
+        self.assertEqual(summary["total"], len(body["detections"]))
+        self.assertEqual(summary["counts"]["机动车"], 2)
+        self.assertEqual(summary["counts"]["行人"], 1)
+        self.assertAlmostEqual(summary["avg_confidence"]["行人"], 0.8031, places=4)
+
+    def test_uploaded_image_saved_and_served(self):
+        body = self._post_image(PNG_HEADER + b"x" * 64).get_json()
+        saved = self.cfg.upload_dir / body["image"]["filename"]
+        self.assertTrue(saved.exists())
+        served = self.client.get(body["image_url"])
+        self.assertEqual(served.status_code, 200)
+        served.close()
+
+    # ------------------------------------------------------------ 历史记录
+    def test_history_returns_detections_and_image_url(self):
+        first = self._post_image(PNG_HEADER + b"a" * 64).get_json()
+        self._post_image(PNG_HEADER + b"b" * 64)
+
+        body = self.client.get("/api/history?limit=10").get_json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["total_records"], 2)
+        self.assertEqual(len(body["items"]), 2)
+
+        newest = body["items"][0]
+        for key in ("id", "image_url", "created_at", "total", "detections", "summary", "width", "height"):
+            self.assertIn(key, newest)
+        self.assertEqual(len(newest["detections"]), 3)        # E 联调最常见的缺口
+        self.assertTrue(newest["image_url"].startswith("/uploads/"))
+        self.assertEqual(body["items"][1]["id"], first["record_id"])
+
+    def test_history_limit(self):
+        for index in range(3):
+            self._post_image(PNG_HEADER + bytes([index]))
+        body = self.client.get("/api/history?limit=2").get_json()
+        self.assertEqual(len(body["items"]), 2)
+        self.assertEqual(body["limit"], 2)
+
+    def test_history_rejects_bad_limit(self):
+        resp = self.client.get("/api/history?limit=abc")
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("limit", resp.get_json()["message"])
+
+    def test_history_clamps_huge_limit(self):
+        body = self.client.get("/api/history?limit=9999").get_json()
+        self.assertEqual(body["limit"], self.cfg.history_max_limit)
+
+    # ------------------------------------------------------------ 详情与删除
+    def test_record_detail_and_delete(self):
+        created = self._post_image(PNG_HEADER + b"x" * 32).get_json()
+        record_id = created["record_id"]
+
+        detail = self.client.get(f"/api/records/{record_id}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.get_json()["item"]["id"], record_id)
+
+        self.assertEqual(self.client.delete(f"/api/records/{record_id}").status_code, 200)
+        self.assertEqual(self.client.get(f"/api/records/{record_id}").status_code, 404)
+        self.assertEqual(self.client.get("/api/history").get_json()["total_records"], 0)
+
+    # ------------------------------------------------------------ 模型异常
+    def test_detect_returns_503_when_model_missing(self):
+        broken = StubDetector(loaded=False)
+        app = create_app(self.cfg, detector=broken)
+        client = app.test_client()
+        resp = client.post(
+            "/api/detect",
+            data={"image": (io.BytesIO(PNG_HEADER + b"x"), "a.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("模型未加载", resp.get_json()["message"])
+        self.assertEqual(client.get("/api/health").get_json()["status"], "degraded")
+
+    # ------------------------------------------------------------ 纯函数
+    def test_build_summary_on_empty(self):
+        self.assertEqual(build_summary([]), {"total": 0, "counts": {}, "avg_confidence": {}})
+
+
+class ContractTestCase(unittest.TestCase):
+    """把 docs/samples 里的示例响应与真实接口对一遍，防止文档漂移。"""
+
+    def test_sample_file_matches_contract_keys(self):
+        sample_path = Path(__file__).resolve().parents[2] / "docs" / "samples" / "detect-response.example.json"
+        if not sample_path.exists():
+            self.skipTest("示例响应文件不存在")
+        sample = json.loads(sample_path.read_text(encoding="utf-8"))
+        for key in ("success", "detections", "summary", "image", "inference_ms"):
+            self.assertIn(key, sample)
+        for det in sample["detections"]:
+            self.assertEqual(sorted(det.keys()), ["bbox", "class_id", "class_name", "confidence"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

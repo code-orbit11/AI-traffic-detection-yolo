@@ -1,0 +1,210 @@
+# 后端接口文档（任务 B）
+
+> 一页讲完：请求格式、返回字段、错误码、联调命令。
+> 前端实现见 `frontend/docs/api-contract.md`，两份内容一致；有冲突以本文为准（后端是实际实现的一方）。
+
+服务默认地址：`http://127.0.0.1:5000`（`backend/app.py` 启动后同时托管 `frontend/`，前端 `API_BASE` 留空即可同域联调）。
+
+---
+
+## 1. 检测接口
+
+```
+POST /api/detect
+Content-Type: multipart/form-data
+```
+
+| 表单字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `image` | file | 是 | 单张图片，`.jpg/.jpeg/.png/.webp/.bmp`，≤ 10MB。字段名写 `file` 也能兼容 |
+
+**成功响应 200**
+
+```json
+{
+  "success": true,
+  "record_id": 12,
+  "created_at": "2026-12-15 19:47:00",
+  "image": { "width": 2047, "height": 1152, "filename": "20261215_194700_05dee4d9.jpg", "bytes": 3533766 },
+  "image_url": "/uploads/20261215_194700_05dee4d9.jpg",
+  "model": "yolov8n.pt",
+  "inference_ms": 124.9,
+  "detections": [
+    { "class_id": 5, "class_name": "bus", "confidence": 0.9309, "bbox": [1, 621, 664, 1141] }
+  ],
+  "summary": {
+    "total": 20,
+    "counts": { "car": 10, "person": 6, "motorcycle": 2, "bus": 1, "traffic light": 1 },
+    "avg_confidence": { "bus": 0.9309, "person": 0.4876 }
+  }
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `success` | bool | 固定 `true`；失败时是 `false` 并带 `message` |
+| `record_id` | int \| null | 本次记录在 SQLite 里的编号，历史列表用它去重；落库失败时为 `null` 并多一个 `warning` |
+| `created_at` | string | 服务器本地时间 `YYYY-MM-DD HH:MM:SS` |
+| `image` | object | 原图宽高（像素）、落盘文件名、字节数 |
+| `image_url` | string | 原图访问路径，`/uploads/<文件名>`，Flask 静态托管 |
+| `model` | string | 本次使用的权重文件名，换 `best.pt` 后这里会变，用于报告里标注 |
+| `inference_ms` | float | 纯推理耗时（预处理 + 前向 + NMS），不含上传和落库，可直接写进"推理延迟" |
+| `detections[]` | array | 检测目标，按置信度从高到低排序 |
+| `detections[].class_id` | int | 类别序号，与 `data.yaml` 顺序一致 |
+| `detections[].class_name` | string | 类别名。**best.pt 是 7 类中文名；官方预训练权重是 COCO 英文名（car/person/bus…）** |
+| `detections[].confidence` | float | 0~1，4 位小数 |
+| `detections[].bbox` | int[4] | `[x1, y1, x2, y2]`，**原图像素坐标**，已裁剪到图内，不是归一化值 |
+| `summary` | object | `total` 目标总数、`counts` 各类数量、`avg_confidence` 各类平均置信度（前端也会自己算，这里给报告用） |
+
+> 换权重后字段和类型都不会变，只有 `class_name` 的文字、`model`、检测结果内容会变——这是回归测试要守住的不变量。
+
+完整样例见 [`samples/detect-response.example.json`](samples/detect-response.example.json)：取自 `yolov8n.pt` 对 `frontend/assets/demo/demo-traffic.jpg` 的真实输出，
+为便于阅读只保留前 5 个目标（`summary` 已同步重算）。C 可以直接拿它调画框，字段和真实接口完全一致。
+
+---
+
+## 2. 历史记录接口
+
+```
+GET /api/history?limit=10
+```
+
+`limit` 默认 10，最小 1，超过 100 按 100 处理（上限见 `config.py` 的 `history_max_limit`）。
+
+```json
+{
+  "success": true,
+  "limit": 10,
+  "total_records": 12,
+  "items": [
+    {
+      "id": 12,
+      "image_url": "/uploads/20261215_194700_05dee4d9.jpg",
+      "image_name": "20261215_194700_05dee4d9.jpg",
+      "created_at": "2026-12-15 19:47:00",
+      "width": 2047,
+      "height": 1152,
+      "total": 20,
+      "inference_ms": 124.9,
+      "model": "yolov8n.pt",
+      "detections": [ { "class_id": 5, "class_name": "bus", "confidence": 0.9309, "bbox": [1, 621, 664, 1141] } ],
+      "summary": { "total": 20, "counts": { "car": 10 }, "avg_confidence": { "car": 0.5851 } }
+    }
+  ]
+}
+```
+
+要点：**按时间倒序**，`items[].detections` 一定带回来（前端点历史可以直接重画，不用再跑一次推理）。
+
+单条记录与删除（演示前清场用，非必需）：
+
+```
+GET    /api/records/12   → { "success": true, "item": { ...同上... } }
+DELETE /api/records/12   → { "success": true, "deleted": 12 }
+```
+
+---
+
+## 3. 健康检查
+
+```
+GET /api/health
+```
+
+```json
+{
+  "status": "ok",
+  "model": {
+    "path": "backend/weights/yolov8n.pt",
+    "name": "yolov8n.pt",
+    "loaded": true,
+    "device": "cpu",
+    "img_size": 640,
+    "conf_threshold": 0.25,
+    "iou_threshold": 0.45,
+    "classes": { "0": "person", "1": "bicycle", "2": "car" },
+    "load_seconds": 2.4,
+    "error": ""
+  },
+  "history_count": 12,
+  "uptime_s": 128.4,
+  "server_time": "2026-12-15 19:49:08"
+}
+```
+
+模型没加载成功时 `status` 为 `degraded`、`model.loaded` 为 `false`、`model.error` 里是原因——联调先看这里，能立刻分清是权重问题还是接口问题。
+
+---
+
+## 4. 错误码
+
+失败响应统一结构，`message` 是给最终用户看的中文，前端会直接弹在提示条里：
+
+```json
+{ "success": false, "error": "图片格式不支持（.txt），请上传 JPG / PNG / WEBP / BMP", "message": "同上" }
+```
+
+| HTTP | 场景 | 示例 message |
+| --- | --- | --- |
+| 400 | 没带 `image` 字段 | 缺少图片字段：请用 multipart/form-data 上传，字段名 image |
+| 400 | 扩展名不支持 | 图片格式不支持（.txt），请上传 JPG / PNG / WEBP / BMP |
+| 400 | 文件为空 | 上传的文件是空的 |
+| 400 | 字节不是图片 / 已损坏 | 这张图片无法解析，可能已损坏或不是真正的图片文件 |
+| 400 | `limit` 不是整数或小于 1 | limit 必须是整数，收到的是 'abc' |
+| 404 | 记录不存在 / 接口路径不存在 | 记录 #99 不存在 |
+| 413 | 文件超过 10MB | 图片超过 10MB 限制，请压缩后再上传 |
+| 500 | 推理或服务内部异常 | 推理失败：RuntimeError: ...（详细堆栈在后端控制台） |
+| 503 | 模型没加载成功 | 模型未加载成功：FileNotFoundError: ... |
+
+跨域：所有响应都带 `Access-Control-Allow-Origin: *`，前端另起端口或用 `file://` 打开都能连。
+
+---
+
+## 5. 联调命令
+
+```bash
+# 健康检查（先看这个，确认模型真的加载了）
+curl http://127.0.0.1:5000/api/health
+
+# 检测
+curl -X POST http://127.0.0.1:5000/api/detect -F "image=@test.jpg"
+
+# 历史
+curl "http://127.0.0.1:5000/api/history?limit=5"
+```
+
+Windows PowerShell 里 `curl` 是 `Invoke-WebRequest` 的别名，要显式写 `curl.exe`：
+
+```powershell
+curl.exe -X POST http://127.0.0.1:5000/api/detect -F "image=@D:\pics\test.jpg"
+```
+
+更省事的是仓库自带的免依赖自检脚本（检查结构、字段类型、历史记录完整性、错误分支）：
+
+```powershell
+cd backend
+python smoke_test.py                 # 默认打 127.0.0.1:5000 + 演示图
+python smoke_test.py -u http://127.0.0.1:5001 -i D:\pics\night.jpg
+```
+
+全绿输出 `全部通过，前后端可以直接联调`，退出码 0；有问题会逐条打 `[失败]`。
+
+---
+
+## 6. 换 best.pt 之后怎么回归
+
+```powershell
+# 1. 把 A 发来的权重放到 backend/weights/best.pt（默认就会优先加载它）
+copy best.pt backend\weights\best.pt
+
+# 2. 重启服务，确认类别变成 7 类中文
+curl.exe http://127.0.0.1:5000/api/health
+
+# 3. 跑自检，确认 JSON 结构和字段类型没变
+python backend\smoke_test.py
+
+# 4. 再跑一遍接口单测（不依赖权重，秒级）
+cd backend; python -m unittest discover -s tests -v
+```
+
+第 3、4 步都通过，就说明前端一行都不用改。

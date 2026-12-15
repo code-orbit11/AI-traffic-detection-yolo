@@ -54,6 +54,9 @@ weights/
 *.torchscript
 *.tflite
 *.mlmodel
+# 但后端放权重的目录要留着说明文件（权重本身仍被上面的 *.pt 忽略）
+!backend/weights/
+!backend/weights/README.md
 
 # Datasets and archives (do not commit raw data)
 /dataset/

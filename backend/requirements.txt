@@ -1,0 +1,8 @@
+# 后端依赖（任务 B）
+# 装法：cd backend && pip install -r requirements.txt
+# 注意：ultralytics 会自动带上 torch/torchvision，第一次安装体积较大（CPU 版约 200MB+）
+
+Flask>=3.0,<4.0
+ultralytics>=8.2.0
+opencv-python>=4.8.0
+numpy>=1.24
