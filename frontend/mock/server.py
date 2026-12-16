@@ -98,9 +98,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- 公共响应 ----------
     def _cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def end_headers(self):
+        """
+        所有响应都带 CORS 头（包括 /assets 静态图片）。
+        前后端分端口调试时，图片来自另一个源，画到 canvas 上会把画布标记为污染，
+        导出 PNG 会抛 SecurityError；带上这个头前端加 crossorigin 后就能正常导出。
+        真实后端（Flask）也要对 /uploads 静态目录做同样处理。
+        """
+        self.send_header("Access-Control-Allow-Origin", "*")
+        super().end_headers()
 
     def _json(self, payload, status=200):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

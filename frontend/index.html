@@ -60,6 +60,9 @@
       <!-- 结果区（选图后显示） -->
       <div id="stageWrap" class="stage-wrap" hidden>
         <div id="stage" class="stage">
+          <!-- crossorigin 由 js/app.js 按"是否跨域"动态设置：
+               同源 / blob: 不设；跨域图片设 anonymous，这样后端返回 CORS 头时画布不被污染，
+               导出 PNG 才不会被浏览器拦；服务端没配 CORS 时会自动降级为普通加载。 -->
           <img id="preview" alt="待检测的交通场景图片" />
           <canvas id="overlay" aria-label="检测框图层"></canvas>
           <div id="loading" class="stage__loading" hidden>

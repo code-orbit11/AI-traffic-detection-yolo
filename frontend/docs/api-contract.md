@@ -51,6 +51,7 @@ Content-Type: multipart/form-data
 | `summary` | 可选。缺了前端会自己按 `detections` 统计，不影响显示 |
 | `inference_ms` | 可选。有就显示在图片下方，便于报告里写"推理延迟" |
 | `record_id` | 可选。有就显示"记录 #12"，并用于历史列表去重 |
+| `image_url` | **建议返回**。本次图片的持久化地址（如 `/uploads/20261215_101500.jpg`）。历史缩略图与回看都用它；可以是相对路径，前端与 `/api/history` 一样用 `ApiNormalize.resolveImageUrl()` 拼上 `API_BASE`。不返回时前端会改为重新请求 `/api/history` 刷新列表，否则只能拿本地 `blob:` 地址——那个地址在换图/清空时就被浏览器释放了，缩略图必然失效 |
 
 ### 失败响应
 
@@ -103,7 +104,7 @@ GET /api/history?limit=10
 
 要点：
 
-1. `image_url` 可以是相对路径（`/uploads/x.jpg`），前端会拼上 `API_BASE`；也可以是完整 URL；
+1. `image_url` 可以是相对路径（`/uploads/x.jpg`），前端会拼上 `API_BASE`（与 `/api/detect` 共用 `ApiNormalize.resolveImageUrl()`）；也可以是完整 URL；
 2. **建议把 `detections` 一起返回**。前端点历史记录时会直接重画，不必再跑一次推理；
    如果不返回，前端只能显示图片并提示"该记录缺少检测结果"——这是 E 联调时最常见的缺口；
 3. 列表按时间倒序，前端默认只取前 10 条；
@@ -111,7 +112,33 @@ GET /api/history?limit=10
 
 ---
 
-## 3. 健康检查（可选）
+## 3. 跨域（CORS）与图片导出
+
+前后端分端口部署（页面 `:5174`、Flask `:5000`）时，有两个东西会受跨域限制：
+
+1. **接口请求**：需要 Flask 返回 CORS 头，否则浏览器直接拦掉 fetch。
+   ```python
+   # pip install flask-cors
+   from flask_cors import CORS
+   CORS(app)                                    # 或 CORS(app, resources={r"/api/*": {"origins": "*"}})
+   ```
+2. **图片与 canvas 导出**：`/uploads/<name>` 里的图会被画到 canvas 上，浏览器只要发现图片是跨域来的，
+   就把画布标记为"被污染"，`toDataURL()` 抛 `SecurityError`，导出直接失败。
+   - 前端处理：对跨域图片自动加 `crossorigin="anonymous"`，并且**在服务端返回 CORS 头时**才能正常导出；
+   - 服务端需要：`/uploads` 也要带回 `Access-Control-Allow-Origin: *`（静态目录同样要覆盖，不只是 `/api`）；
+   - 若服务端没配，前端会自动降级（图照常显示、框照常画），点击导出时提示"跨域未开 CORS"，不会白屏。
+
+**最省事的方案**：让 Flask 直接托管 `frontend/` 目录（同域部署），上面两类问题一起消失：
+
+```python
+app = Flask(__name__, static_folder='../frontend', static_url_path='')
+
+@app.route('/')
+def index():
+    return app.send_static_file('index.html')
+```
+
+## 4. 健康检查（可选）
 
 ```
 GET /api/health
@@ -122,7 +149,7 @@ GET /api/health
 
 ---
 
-## 4. 联调自测命令
+## 5. 联调自测命令
 
 ```bash
 # 1. 检测接口
@@ -143,7 +170,7 @@ curl.exe -X POST http://127.0.0.1:5000/api/detect -F "image=@E:\aihomework\test.
 
 ---
 
-## 5. 前后端联调顺序建议（E 用）
+## 6. 前后端联调顺序建议（E 用）
 
 1. 先只验接口：`curl` 拿到合法 JSON → 说明后端通了；
 2. 前端用 `?api=http://127.0.0.1:5000` 打开，上传同一张图 → 看框是否出现；
