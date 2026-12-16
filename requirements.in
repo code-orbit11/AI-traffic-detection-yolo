@@ -1,0 +1,14 @@
+# 项目统一依赖的源清单（任务 D）。
+# requirements.txt 由 uv pip compile 根据本文件生成，不手工修改锁文件：
+#   uv pip compile requirements.in --universal --python-version 3.12 -o requirements.txt
+#
+# 后端推理
+Flask>=3.0,<4.0
+ultralytics>=8.2.0
+opencv-python>=4.8.0
+numpy>=1.24
+
+# 数据探查与报告图表（scripts/analyze_dataset.py）
+Pillow>=10.0
+PyYAML>=6.0
+matplotlib>=3.8
