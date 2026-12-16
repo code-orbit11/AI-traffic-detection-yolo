@@ -347,6 +347,9 @@ h1, h2 { margin: 0; font-weight: 600; }
 }
 .history__item:hover { border-color: #c7d2fe; background: #f8fbff; }
 .history__item.is-active { border-color: var(--brand); background: #f5f9ff; }
+/* 检测期间历史列表置灰不可点（点击由 loadRecord 给出"检测中"提示） */
+.history.is-busy .history__item { opacity: .5; cursor: not-allowed; }
+.history.is-busy .history__item:hover { border-color: var(--line); background: #fff; }
 .history__thumb {
   width: 62px;
   height: 42px;

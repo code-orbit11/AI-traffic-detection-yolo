@@ -65,6 +65,25 @@
     return isNaN(n) ? (fallback === undefined ? 0 : fallback) : n;
   }
 
+  /**
+   * 把后端返回的图片地址补全成浏览器可直接访问的地址。
+   * 后端（Flask）一般返回 /uploads/xxx.jpg 这类相对地址：
+   * - 同域部署（API_BASE 为空）→ 保持 /uploads/xxx.jpg，按当前源解析；
+   * - 分端口部署（index.html?api=http://127.0.0.1:5000）→ 拼上 API_BASE，
+   *   否则页面在 5174 时会把 /uploads/xxx.jpg 指到 5174，刚检测完的
+   *   历史缩略图和回看全都会 404，刷新后才恢复。
+   * 已经是 http(s):// / data: / blob: 的地址原样返回。
+   */
+  function resolveImageUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    var u = rawUrl.trim();
+    if (!u) return '';
+    if (/^(https?:|data:|blob:)/i.test(u)) return u;
+    var base = (cfg.API_BASE || '').replace(/\/+$/, '');
+    // 统一成 base + '/' + 去掉前导 ./ 或 / 的路径，避免拼出 5000uploads/xxx.jpg
+    return base + '/' + u.replace(/^(\.\/|\/)+/, '');
+  }
+
   /** 单个检测目标归一化 */
   function normalizeDetection(d) {
     var cls = window.TrafficClasses.resolve(d);
@@ -125,7 +144,8 @@
       image: raw.image || raw.image_size || null,
       recordId: raw.record_id != null ? raw.record_id : (raw.id != null ? raw.id : null),
       createdAt: raw.created_at || raw.createdAt || raw.timestamp || null,
-      imageUrl: raw.image_url || raw.imageUrl || null
+      // 与历史记录共用同一套补全逻辑：相对路径 /uploads/xxx.jpg 也要拼上 API_BASE
+      imageUrl: resolveImageUrl(raw.image_url || raw.imageUrl || '') || null
     };
   }
 
@@ -134,15 +154,10 @@
     if (items && !Array.isArray(items) && Array.isArray(items.items)) items = items.items;
     if (!Array.isArray(items)) items = [];
 
-    var base = cfg.API_BASE || '';
     return items.map(function (it, idx) {
       var dets = Array.isArray(it.detections) ? it.detections
         : (Array.isArray(it.result && it.result.detections) ? it.result.detections : []);
-      var url = it.image_url || it.imageUrl || it.image_path || it.image || it.path || '';
-      // 后端一般返回 /uploads/xxx.jpg 这种相对路径，这里补全成可访问地址
-      if (url && !/^(https?:|data:|blob:)/.test(url)) {
-        url = (url.charAt(0) === '/' ? base : base + '/') + url.replace(/^\.?\//, '');
-      }
+      var url = resolveImageUrl(it.image_url || it.imageUrl || it.image_path || it.image || it.path || '');
       return {
         id: it.id != null ? it.id : (it.record_id != null ? it.record_id : idx),
         imageUrl: url,
@@ -231,5 +246,5 @@
   };
 
   window.ApiClient = ApiClient;
-  window.ApiNormalize = { detect: normalizeDetect, history: normalizeHistory };
+  window.ApiNormalize = { detect: normalizeDetect, history: normalizeHistory, resolveImageUrl: resolveImageUrl };
 })();

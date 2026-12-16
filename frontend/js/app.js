@@ -384,6 +384,8 @@
     $('btnReset').disabled = busy || !$('preview').getAttribute('src');
     $('mockToggle').disabled = busy;
     $('dropZone').classList.toggle('is-busy', busy);
+    // 历史列表视觉置灰（仍可点击，点击时由 loadRecord 提示"检测中请稍候"）
+    $('historyList').classList.toggle('is-busy', busy);
 
     if (busy) {
       state.timerStart = Date.now();
@@ -557,6 +559,12 @@
   }
 
   function loadRecord(item) {
+    // 检测进行中禁止点历史回看：否则当前请求返回时会把旧图的框盖到历史图片上
+    // （loadHistory / afterDetect 也由请求序号兜底，这里从入口直接拦住）
+    if (state.busy) {
+      toast('正在检测中，请等本次结果返回后再查看历史记录', 'warn');
+      return;
+    }
     state.activeHistoryId = item.id;
     showImage(item.imageUrl, false);
 
@@ -600,6 +608,7 @@
 
   /* ============================ 杂项 ============================ */
   function loadDemo() {
+    if (state.busy) { toast('正在检测中，请等本次结果返回后再换图', 'warn'); return; }
     if (state.mode === 'mock') {
       state.file = null;
       showImage(MockData.demoImage, false);

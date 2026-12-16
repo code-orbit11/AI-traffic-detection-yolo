@@ -51,7 +51,7 @@ Content-Type: multipart/form-data
 | `summary` | 可选。缺了前端会自己按 `detections` 统计，不影响显示 |
 | `inference_ms` | 可选。有就显示在图片下方，便于报告里写"推理延迟" |
 | `record_id` | 可选。有就显示"记录 #12"，并用于历史列表去重 |
-| `image_url` | **建议返回**。本次图片的持久化地址（如 `/uploads/20261215_101500.jpg`）。历史缩略图与回看都用它；不返回时前端会改为重新请求 `/api/history` 刷新列表，否则只能拿本地 `blob:` 地址——那个地址在换图/清空时就被浏览器释放了，缩略图必然失效 |
+| `image_url` | **建议返回**。本次图片的持久化地址（如 `/uploads/20261215_101500.jpg`）。历史缩略图与回看都用它；可以是相对路径，前端与 `/api/history` 一样用 `ApiNormalize.resolveImageUrl()` 拼上 `API_BASE`。不返回时前端会改为重新请求 `/api/history` 刷新列表，否则只能拿本地 `blob:` 地址——那个地址在换图/清空时就被浏览器释放了，缩略图必然失效 |
 
 ### 失败响应
 
@@ -104,7 +104,7 @@ GET /api/history?limit=10
 
 要点：
 
-1. `image_url` 可以是相对路径（`/uploads/x.jpg`），前端会拼上 `API_BASE`；也可以是完整 URL；
+1. `image_url` 可以是相对路径（`/uploads/x.jpg`），前端会拼上 `API_BASE`（与 `/api/detect` 共用 `ApiNormalize.resolveImageUrl()`）；也可以是完整 URL；
 2. **建议把 `detections` 一起返回**。前端点历史记录时会直接重画，不必再跑一次推理；
    如果不返回，前端只能显示图片并提示"该记录缺少检测结果"——这是 E 联调时最常见的缺口；
 3. 列表按时间倒序，前端默认只取前 10 条；
