@@ -101,7 +101,7 @@ uv pip compile requirements.in --universal --python-version 3.12 -o requirements
 python scripts/verify_environment.py
 ```
 
-全部通过时退出码为 0，并输出“结论：环境就绪”；缺包或导入失败时退出码为 1，会列出失败原因。需要把结果贴给 E 排障时，可输出机器可读版本：
+九个关键包全部可用时退出码为 0，并明确区分“CPU 环境就绪、GPU 训练尚未就绪”与“CUDA 训练可用”；缺包或导入失败时退出码为 1，会列出失败原因。`nvidia-smi` 有输出不代表第二步已通过，必须同时看脚本的 PyTorch CUDA 段。需要把结果贴给 E 排障时，可输出机器可读版本：
 
 ```bash
 python scripts/verify_environment.py --json
@@ -124,7 +124,23 @@ python -c "import torch; print('torch:', torch.__version__); print('CUDA可用:'
 - 后端默认 `DEVICE` 为空，会自动选择 `cuda:0` 或 `cpu`。需要强制 CPU 时运行 `python app.py --device cpu`。
 - 没有本地 NVIDIA GPU、CUDA 不可用或显存不足时，仍可完成 CPU 推理、数据统计和文档工作；模型训练使用第 7 节的 Colab。
 
-本次交付在 Windows 上核对了 Python 3.12.7，并在新建的 Python 3.12 临时虚拟环境中对 `requirements.txt` 执行 `uv pip install --dry-run`：跨平台锁文件解析成功，Windows 当前平台计划安装 46 个包。数据探查脚本另有 3 项自动化测试通过。当前制作环境没有实际下载并安装整套大型 wheel，因此后端完整运行与 Colab 仍属于待各成员按本文复验的范围，不写成已实测。各成员拿到仓库后应运行一次自己的环境检查，失败时把完整输出交给 E。
+### 4.1 Windows 实机验证记录
+
+2026-12-16 在一台 Windows 11、AMD64、Python 3.12.7 的机器上完成了以下实测。测试机有 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB 显存，驱动 617.71），但这不等于 PyTorch 已安装 CUDA 版。
+
+| 验证项 | 实际结果 |
+| --- | --- |
+| 锁定依赖安装 | 在仓库根目录创建 `.venv`，`uv pip install -r requirements.txt` 成功安装 46 个包；虚拟环境约 940 MB |
+| 关键包导入 | Flask 3.1.3、Ultralytics 8.4.240、OpenCV 5.1.0.95、NumPy 2.5.5、Pillow 13.0.0、PyYAML 6.0.5、Matplotlib 3.11.2、torchvision 0.29.2、torch 2.15.0 均可导入 |
+| PyTorch CUDA | 当前锁定安装在 Windows 实际得到 `torch 2.15.0+cpu`，`torch.cuda.is_available()` 为 `False`；CPU 推理可用，**本地 GPU 训练尚未就绪** |
+| 后端单元测试 | 在 `.venv` 中运行 23 项测试，全部通过 |
+| 数据脚本单元测试 | 在 `.venv` 的锁定依赖中运行 3 项测试，全部通过 |
+| 后端真实推理 | 显式指定 `--device cpu`，加载官方 `yolov8n.pt`（6,549,796 字节，COCO 80 类）；模型加载 2.33 秒，预热 184.2 毫秒 |
+| 真实接口冒烟 | 使用仓库 2047×1152、3.37 MB 的交通演示图，上传检测返回 20 个目标、单次 `inference_ms=57.8`；健康检查、JSON 字段、原图坐标、类别统计、SQLite 历史回看、上传原图和错误格式校验全部通过 |
+
+这里的 57.8 毫秒只是一次真实 CPU 推理的观测值，不是重复测量的模型对比延迟；官方 COCO 权重也只用于验证系统链路，其 80 类结果不能填入项目的 7 类模型效果表。冒烟测试生成的上传图片与 SQLite 记录已清理，官方权重保留在本地 `backend/weights/yolov8n.pt` 供后续复验，权重与虚拟环境均不提交 Git。
+
+本次没有完成 GPU 版 PyTorch 的替换，也没有在 Colab 运行，因此不能把本地 GPU 训练或 Colab 写成已实测。Windows 若需本地训练，按上一节选择与驱动匹配的 CUDA wheel，重新运行 `scripts/verify_environment.py` 并确认输出“PyTorch CUDA 训练可用”。
 
 ## 5. 启动系统
 

@@ -126,7 +126,12 @@ def print_human(environment: dict[str, Any]) -> None:
         for device in cuda["devices"]:
             print(f"  cuda:{device['index']}  {device['name']}  {device['memory_gb']} GB")
     print()
-    print("结论：环境就绪" if is_ready(environment) else "结论：尚未就绪，请按上面的缺失/失败项处理")
+    if not is_ready(environment):
+        print("结论：尚未就绪，请按上面的缺失/失败项处理")
+    elif environment["cuda"].get("available"):
+        print("结论：环境就绪，PyTorch CUDA 训练可用")
+    else:
+        print("结论：CPU 环境就绪；CUDA 不可用，GPU 训练尚未就绪")
 
 
 def main() -> int:
