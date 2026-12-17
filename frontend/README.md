@@ -40,6 +40,8 @@ frontend/
 │   ├── demo-traffic.jpg       演示图（2047×1152）
 │   └── mock-response.json     假响应样例（与真实接口同结构）
 ├── mock/server.py             假后端（纯标准库，无 pip 安装）
+├── tests/
+│   └── test_classes.js        类别解析回归测试（零依赖，node tests/test_classes.js）
 └── docs/
     ├── api-contract.md        接口约定（给 B / 给 E 联调用）
     ├── 前端说明-报告素材.md     可直接写进报告/PPT 的文字与图注（给 F）
@@ -162,6 +164,7 @@ python -m http.server 5174 --directory .
 5. **首次推理慢**：模型加载 + warmup，第一次请求可能 2~5s，前端超时设了 60s，别误判为卡死。
 6. **大图 413**：前端限制 10MB，Flask 端 `MAX_CONTENT_LENGTH` 也要调到一致，否则 413 会以 HTML 报错页返回（前端会把 HTML 剥成纯文本提示，但仍建议返回 JSON）。
 7. **权重替换后**：确认 JSON 结构没变（类别名从英文变中文也能显示，因为 `classes.js` 做了别名归一）。
+   `best.pt` 的 7 个真实类名（`Motor Vehicle` / `Non_motorized Vehicle` / `Pedestrian` / `Traffic Light-Red Light` / `Traffic Light-Yellow Light` / `Traffic Light-Green Light` / `Traffic Light-Off`）已作为完整别名写进别名表，并做了「包含匹配取最长命中」的加固；改完别名表跑一遍 `node frontend/tests/test_classes.js` 确认 7 个类名仍解析到 id 0~6。
 8. **导出失败**：先确认是"同域托管"还是"分端口"；分端口时 `/uploads` 必须带 `Access-Control-Allow-Origin`，否则 canvas 被污染、导出必失败。
 
 ---
