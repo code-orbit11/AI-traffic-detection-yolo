@@ -6,9 +6,11 @@
 字段名、状态码、中文提示、bbox 是像素坐标、历史记录带 detections。
 
 为什么值得单独写：分工里 B 第 4–7 天要求「A 的 best.pt 到位后回归测试一遍，
-确认换权重后 JSON 格式不变」。权重换了模型输出会变，但接口结构必须不变，
-这套用例就是那条基线——换权重后 `python -m unittest discover -s tests` 跑一遍，
-全绿就说明前端不用改。
+确认换权重后 JSON 格式不变」。权重换了模型输出会变，但接口结构必须不变，这套用例守的就是这个。
+
+边界说清楚：所有用例都注入 StubDetector（假检测器），不加载、不校验真实权重。
+所以单测全绿只能证明「接口的序列化契约没被改坏」，不能证明 backend/weights/best.pt 里的
+类名是对的——后者要靠 `backend/smoke_test.py --strict-classes` 打活服务的 /api/health 来验。
 
 跑法（在 backend 目录）：
     python -m unittest discover -s tests -v
@@ -348,11 +350,19 @@ class DetectorDegradeTestCase(unittest.TestCase):
 
 
 class SevenClassContractTestCase(unittest.TestCase):
-    """把 A 的 best.pt 那套 7 类固定下来。
+    """用 StubDetector 把 A 的 best.pt 那套 7 类钉死——守的是序列化契约，不是真实权重。
 
-    权重换了、模型重新训练了都行，但「类名 + 顺序」一变，前端 `classes.js` 的颜色和图例
-    就会错位（第 7 类画成第 3 类的颜色），统计也会串。这条用例就是那条警戒线：
-    2026-12-17 换 best.pt 时按真实类名写死，以后再改权重，跑一遍就知道契约还在不在。
+    它证明的是：detector 提供哪 7 个类名、按什么顺序，接口就原样序列化出来——
+    `/api/health` 的 `model.classes` 是这 7 个、`detections[]` 里 `class_id` 和 `class_name`
+    的配对不错位、`summary.counts` / `avg_confidence` 的键就是这 7 个类名。
+    类名或顺序一变，前端 `classes.js` 的颜色和图例就会错位（第 7 类画成第 3 类的颜色），
+    统计也会串，所以这条线要钉住。
+
+    它不能证明的事：全程用的都是 StubDetector，没有加载也没有校验真实的
+    `backend/weights/best.pt`，换任何一套 7 类权重它都会通过。真实权重的类名和顺序对不对，
+    靠 `smoke_test.py --strict-classes` 打活服务的 `/api/health` 来验（那里读的才是真实模型）。
+
+    NAMES 与 `backend/weights/data.yaml` 的 names 顺序一致；2026-12-17 换 best.pt 时按真实类名写死。
     """
 
     NAMES = {

@@ -198,6 +198,7 @@ curl.exe -X POST http://127.0.0.1:5000/api/detect -F "image=@D:\pics\test.jpg"
 cd backend
 python smoke_test.py                 # 默认打 127.0.0.1:5000 + 演示图
 python smoke_test.py -u http://127.0.0.1:5001 -i D:\pics\night.jpg
+python smoke_test.py --strict-classes  # 额外断言 7 个英文类名和顺序与 data.yaml 完全一致
 ```
 
 全绿输出 `全部通过，前后端可以直接联调`，退出码 0；有问题会逐条打 `[失败]`。
@@ -213,16 +214,17 @@ copy best.pt backend\weights\best.pt
 # 2. 重启服务，确认类别变成 7 类（英文名），模型路径指向 best.pt
 curl.exe http://127.0.0.1:5000/api/health
 
-# 3. 跑自检，确认 JSON 结构和字段类型没变
-python backend\smoke_test.py
+# 3. 跑自检：JSON 结构 + 字段类型，加 --strict-classes 还会校验真实权重的 7 个英文类名
+python backend\smoke_test.py --strict-classes
 
-# 4. 再跑一遍接口单测（不依赖权重，秒级）
+# 4. 再跑一遍接口单测（不依赖权重，秒级；用的是 StubDetector，守的是序列化契约）
 cd backend; python -m unittest discover -s tests -v
 ```
 
-第 3、4 步都通过，就说明前端一行都不用改。
+两步的分工别搞混：第 3 步的 `--strict-classes` 读的是真实服务 `/api/health` 返回的 `model.classes`，7 个类名和顺序必须与 `backend/weights/data.yaml` 完全一致，这才是在验权重文件；第 4 步全程用 `StubDetector`，只证明「接口会把 detector 给的 7 个类名和顺序原样序列化出去」，换什么权重都能过，不能拿它证明真实权重是对的。
+
+结论：**接口字段和调用方式不变，前端请求逻辑无需改**。唯一需要动前端的是 `classes.js` 的类别别名表——回归时 `Non_motorized Vehicle` 会被 `'motor'` / `'vehicle'` 抢先判成机动车，已由 C 在 PR #8（`d4783d1`）修复（完整类名精确别名 + 包含匹配最长命中优先），现在 7 类全部解析正确，详见 [`regression-best-pt.md`](regression-best-pt.md) 第 6 节。
 
 2026-12-17 已按这个流程跑过一次（`best.pt`，50 epoch，7 类）：`smoke_test` 全绿、单测 26 条 OK、
 演示图检出 49 个目标（机动车 30 / 行人 12 / 非机动车 7），字段路径 22/22 与旧响应一致。
 完整数据、复现命令和回归时发现的前端别名表问题见 [`regression-best-pt.md`](regression-best-pt.md)。
-

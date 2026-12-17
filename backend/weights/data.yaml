@@ -1,3 +1,7 @@
+# A 训练时用的标注配置，随权重一起留档。
+# 仅用于核对类别顺序（nc 与 names 必须与 best.pt 内部的 names 逐项一致）。
+# path 是 A 在 Colab 上的原始路径（/content/datasets/traffic），本机不存在，不要直接拿它训练；
+# 真要复现训练请使用实际的数据集配置（dataset/data.yaml），并保持下面的 names 顺序不变。
 path: /content/datasets/traffic
 train: images/train
 val: images/val

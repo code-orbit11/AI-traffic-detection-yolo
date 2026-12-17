@@ -13,6 +13,7 @@
     python smoke_test.py -u http://127.0.0.1:5001
     python smoke_test.py -i D:\\pics\\night.jpg
     python smoke_test.py -i ../frontend/assets/demo/demo-traffic.jpg --limit 5
+    python smoke_test.py --strict-classes      # 额外断言 7 个英文类名与 data.yaml 完全一致
 
 全部检查通过，退出码 0；任何一项不通过，退出码 1——可以直接塞进流水线。
 """
@@ -31,6 +32,18 @@ from urllib.parse import urljoin
 
 DEFAULT_BASE = "http://127.0.0.1:5000"
 DEFAULT_IMAGE = Path(__file__).resolve().parent.parent / "frontend" / "assets" / "demo" / "demo-traffic.jpg"
+
+# --strict-classes 用的期望值，必须与 backend/weights/data.yaml 的 names 顺序一致。
+# 改了 data.yaml 或换了权重，这里要一起改；前端 frontend/js/classes.js 的别名表也认这套名字。
+EXPECTED_SEVEN_CLASSES = (
+    "Motor Vehicle",
+    "Non_motorized Vehicle",
+    "Pedestrian",
+    "Traffic Light-Red Light",
+    "Traffic Light-Yellow Light",
+    "Traffic Light-Green Light",
+    "Traffic Light-Off",
+)
 
 REQUIRED_TOP_KEYS = ("success", "detections", "summary", "image", "inference_ms")
 REQUIRED_DET_KEYS = ("class_id", "class_name", "confidence", "bbox")
@@ -89,6 +102,11 @@ def main(argv=None) -> int:
     parser.add_argument("-u", "--url", default=DEFAULT_BASE, help=f"服务地址，默认 {DEFAULT_BASE}")
     parser.add_argument("-i", "--image", default=str(DEFAULT_IMAGE), help="用于检测的图片")
     parser.add_argument("--limit", type=int, default=5, help="历史记录条数，默认 5")
+    parser.add_argument(
+        "--strict-classes",
+        action="store_true",
+        help="断言 /api/health 返回的 7 个英文类名和顺序与 data.yaml 完全一致（校验真实权重用）",
+    )
     args = parser.parse_args(argv)
 
     base = args.url.rstrip("/")
@@ -127,7 +145,30 @@ def main(argv=None) -> int:
         print("  提示：当前是 7 类交通模型（best.pt 已生效）")
     else:
         print(f"  提示：当前类别数为 {len(names)}，不是项目的 7 类——说明还在用官方预训练权重，"
-              f"前端靠别名表兜底，换 best.pt 后会自动变成 data.yaml 里的中文类名")
+              f"前端靠别名表兜底，换 best.pt 后会自动变回 data.yaml 里的类名")
+
+    if args.strict_classes:
+        # 这一项才是"验真实权重"：类名和顺序错了，前端 classes.js 会按名字把类别认错
+        # （例如 Non_motorized Vehicle 被判成机动车），所以名字必须逐项对齐 data.yaml。
+        by_id = {}
+        for key, value in (model.get("classes") or {}).items():
+            try:
+                by_id[int(key)] = value
+            except (TypeError, ValueError):
+                continue
+        actual = [by_id.get(index) for index in range(len(EXPECTED_SEVEN_CLASSES))]
+        expected = list(EXPECTED_SEVEN_CLASSES)
+        names_ok = actual == expected
+        passed &= check(names_ok, "7 个类名和顺序与 data.yaml 一致" if names_ok
+                        else "7 个类名或顺序与 data.yaml 不一致")
+        if not names_ok:
+            for index, (got, want) in enumerate(zip(actual, expected)):
+                if got != want:
+                    print(f"      [{index}] 实际 {got!r}，期望 {want!r}")
+        passed &= check(
+            len(model.get("classes") or {}) == len(EXPECTED_SEVEN_CLASSES),
+            f"类别数正好 {len(EXPECTED_SEVEN_CLASSES)}（实际 {len(model.get('classes') or {})}）",
+        )
 
     # ---------------- 2. 检测接口 ----------------
     print("\n[2] 检测接口 POST /api/detect")
