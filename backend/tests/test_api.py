@@ -36,12 +36,12 @@ JPEG_HEADER = b"\xff\xd8\xff"
 class StubDetector:
     """假检测器：结构上跟 YoloDetector 一致，输出固定，方便断言。"""
 
-    def __init__(self, loaded: bool = True, detections=None):
+    def __init__(self, loaded: bool = True, detections=None, names=None):
         self.loaded = loaded
         self.load_error = "" if loaded else "FileNotFoundError: best.pt 不存在"
         self.device = "cpu"
         self.load_seconds = 0.12
-        self.names = {0: "机动车", 1: "行人", 3: "红灯"}
+        self.names = names if names is not None else {0: "机动车", 1: "行人", 3: "红灯"}
         # detections=None 用默认固定结果；传 [] 就是"这张图什么都没检出"
         self._detections = detections
 
@@ -345,6 +345,80 @@ class DetectorDegradeTestCase(unittest.TestCase):
             )
             self.assertEqual(resp.status_code, 503)
             self.assertIn("模型未加载", resp.get_json()["message"])
+
+
+class SevenClassContractTestCase(unittest.TestCase):
+    """把 A 的 best.pt 那套 7 类固定下来。
+
+    权重换了、模型重新训练了都行，但「类名 + 顺序」一变，前端 `classes.js` 的颜色和图例
+    就会错位（第 7 类画成第 3 类的颜色），统计也会串。这条用例就是那条警戒线：
+    2026-12-17 换 best.pt 时按真实类名写死，以后再改权重，跑一遍就知道契约还在不在。
+    """
+
+    NAMES = {
+        0: "Motor Vehicle",
+        1: "Non_motorized Vehicle",
+        2: "Pedestrian",
+        3: "Traffic Light-Red Light",
+        4: "Traffic Light-Yellow Light",
+        5: "Traffic Light-Green Light",
+        6: "Traffic Light-Off",
+    }
+
+    @classmethod
+    def _detections(cls):
+        return [
+            {"class_id": cid, "class_name": name, "confidence": round(0.95 - 0.1 * cid, 4),
+             "bbox": [10 + 20 * cid, 10, 40 + 20 * cid, 60]}
+            for cid, name in cls.NAMES.items()
+        ]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        tmp_path = Path(self.tmp.name)
+        self.cfg = Config()
+        self.cfg.upload_dir = tmp_path / "uploads"
+        self.cfg.db_path = tmp_path / "instance" / "test.db"
+        self.cfg.serve_frontend = False
+        self.cfg.warmup = False
+        self.client = create_app(
+            self.cfg,
+            detector=StubDetector(detections=self._detections(), names=dict(self.NAMES)),
+        ).test_client()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_health_lists_expected_seven_classes(self):
+        body = self.client.get("/api/health").get_json()
+        classes = body["model"]["classes"]
+        self.assertEqual(len(classes), 7)
+        for cid, name in self.NAMES.items():
+            self.assertEqual(classes[str(cid)], name)
+
+    def test_detect_keeps_class_id_and_name_pairing(self):
+        resp = self.client.post(
+            "/api/detect",
+            data={"image": (io.BytesIO(PNG_HEADER + b"x" * 64), "street.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp.status_code, 200)
+        detections = resp.get_json()["detections"]
+        pairs = sorted((d["class_id"], d["class_name"]) for d in detections)
+        self.assertEqual(pairs, sorted(self.NAMES.items()))
+
+    def test_summary_keys_are_class_names_of_the_model(self):
+        body = self.client.post(
+            "/api/detect",
+            data={"image": (io.BytesIO(PNG_HEADER + b"x" * 64), "street.png")},
+            content_type="multipart/form-data",
+        ).get_json()
+        self.assertEqual(sorted(body["summary"]["counts"]), sorted(self.NAMES.values()))
+        self.assertEqual(sorted(body["summary"]["avg_confidence"]), sorted(self.NAMES.values()))
+        for value in body["summary"]["counts"].values():
+            self.assertIsInstance(value, int)
+        for value in body["summary"]["avg_confidence"].values():
+            self.assertIsInstance(value, float)
 
 
 class ContractTestCase(unittest.TestCase):

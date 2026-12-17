@@ -51,12 +51,14 @@ Content-Type: multipart/form-data
 | `inference_ms` | float | 纯推理耗时（预处理 + 前向 + NMS），不含上传和落库，可直接写进"推理延迟" |
 | `detections[]` | array | 检测目标，按置信度从高到低排序 |
 | `detections[].class_id` | int | 类别序号，与 `data.yaml` 顺序一致 |
-| `detections[].class_name` | string | 类别名。**best.pt 是 7 类中文名；官方预训练权重是 COCO 英文名（car/person/bus…）** |
+| `detections[].class_name` | string | 类别名，原样返回模型自带的类名，后端不翻译。**`best.pt` 是 7 类英文名（`Motor Vehicle` / `Non_motorized Vehicle` / `Pedestrian` / `Traffic Light-Red Light` / `Traffic Light-Yellow Light` / `Traffic Light-Green Light` / `Traffic Light-Off`）；`yolov8n.pt` 是 COCO 英文名（car/person/bus…）**。中文显示由前端 `frontend/js/classes.js` 的别名表负责 |
 | `detections[].confidence` | float | 0~1，4 位小数 |
 | `detections[].bbox` | int[4] | `[x1, y1, x2, y2]`，**原图像素坐标**，已裁剪到图内，不是归一化值 |
 | `summary` | object | `total` 目标总数、`counts` 各类数量、`avg_confidence` 各类平均置信度（前端也会自己算，这里给报告用） |
 
 > 换权重后字段和类型都不会变，只有 `class_name` 的文字、`model`、检测结果内容会变——这是回归测试要守住的不变量。
+> `summary.counts` / `summary.avg_confidence` 的**键**是类名，所以键名会跟着类名一起变，但类型（数量是 int、平均置信度是 float）不变。
+> 2026-12-17 换 `best.pt` 的实测记录见 [`regression-best-pt.md`](regression-best-pt.md)：22 个字段路径逐一对齐，无结构差异。
 
 完整样例见 [`samples/detect-response.example.json`](samples/detect-response.example.json)：取自 `yolov8n.pt` 对 `frontend/assets/demo/demo-traffic.jpg` 的真实输出，
 为便于阅读只保留前 5 个目标（`summary` 已同步重算）。C 可以直接拿它调画框，字段和真实接口完全一致。
@@ -208,7 +210,7 @@ python smoke_test.py -u http://127.0.0.1:5001 -i D:\pics\night.jpg
 # 1. 把 A 发来的权重放到 backend/weights/best.pt（默认就会优先加载它）
 copy best.pt backend\weights\best.pt
 
-# 2. 重启服务，确认类别变成 7 类中文
+# 2. 重启服务，确认类别变成 7 类（英文名），模型路径指向 best.pt
 curl.exe http://127.0.0.1:5000/api/health
 
 # 3. 跑自检，确认 JSON 结构和字段类型没变
@@ -219,3 +221,8 @@ cd backend; python -m unittest discover -s tests -v
 ```
 
 第 3、4 步都通过，就说明前端一行都不用改。
+
+2026-12-17 已按这个流程跑过一次（`best.pt`，50 epoch，7 类）：`smoke_test` 全绿、单测 26 条 OK、
+演示图检出 49 个目标（机动车 30 / 行人 12 / 非机动车 7），字段路径 22/22 与旧响应一致。
+完整数据、复现命令和回归时发现的前端别名表问题见 [`regression-best-pt.md`](regression-best-pt.md)。
+
