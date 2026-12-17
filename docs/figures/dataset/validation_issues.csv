@@ -1,0 +1,4 @@
+level,category,split,file,line,message
+WARN,duplicate_image_within_split,test,"images/test/9999950_00000_d_0000079.jpg, images/test/9999950_00000_d_10000080.jpg",,test 内存在内容完全相同的重复图片 2 张
+ERROR,split_overlap_image_hash,,"images/train/0000022_00000_d_0000004.jpg, images/val/0000023_00000_d_0000008.jpg",,"发现内容完全相同（SHA-256 一致）的图片跨子集出现：train, val"
+WARN,duplicate_image_within_split,val,"images/val/0000239_06450_d_0000017.jpg, images/val/0000239_06950_d_0000018.jpg",,val 内存在内容完全相同的重复图片 2 张

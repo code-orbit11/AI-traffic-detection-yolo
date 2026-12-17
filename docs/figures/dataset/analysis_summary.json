@@ -1,0 +1,432 @@
+{
+  "schema_version": 1,
+  "dataset_name": "traffic",
+  "image_content_fingerprint_sha256": "5e970a3d0a2a43ed74fd5fc1ae04fa65f33076c80ec5308264213c7d727fe1e6",
+  "class_names": [
+    "Motor Vehicle",
+    "Non_motorized Vehicle",
+    "Pedestrian",
+    "Traffic Light-Red Light",
+    "Traffic Light-Yellow Light",
+    "Traffic Light-Green Light",
+    "Traffic Light-Off"
+  ],
+  "total_images": 12802,
+  "total_label_files": 12802,
+  "total_instances": 395786,
+  "total_sized_instances": 395786,
+  "splits": {
+    "train": {
+      "image_files": 8959,
+      "readable_images": 8959,
+      "label_files": 8959,
+      "nonempty_label_files": 8959,
+      "unlabeled_images": 0,
+      "orphan_labels": 0,
+      "valid_instances": 277030
+    },
+    "val": {
+      "image_files": 1921,
+      "readable_images": 1921,
+      "label_files": 1921,
+      "nonempty_label_files": 1921,
+      "unlabeled_images": 0,
+      "orphan_labels": 0,
+      "valid_instances": 59374
+    },
+    "test": {
+      "image_files": 1922,
+      "readable_images": 1922,
+      "label_files": 1922,
+      "nonempty_label_files": 1922,
+      "unlabeled_images": 0,
+      "orphan_labels": 0,
+      "valid_instances": 59382
+    }
+  },
+  "split_box_totals": {
+    "train": 277030,
+    "val": 59374,
+    "test": 59382
+  },
+  "split_shares": {
+    "train": 0.6999489623180204,
+    "val": 0.15001541236931068,
+    "test": 0.15003562531266898
+  },
+  "class_counts": [
+    {
+      "class_id": 0,
+      "class_name": "Motor Vehicle",
+      "train": 143938,
+      "val": 30850,
+      "test": 30875,
+      "total": 205663,
+      "train_images": 4703,
+      "val_images": 996,
+      "test_images": 1012,
+      "total_images": 6711,
+      "share_pct": 51.963182123672894
+    },
+    {
+      "class_id": 1,
+      "class_name": "Non_motorized Vehicle",
+      "train": 39151,
+      "val": 8400,
+      "test": 8384,
+      "total": 55935,
+      "train_images": 3685,
+      "val_images": 809,
+      "test_images": 762,
+      "total_images": 5256,
+      "share_pct": 14.13263733431703
+    },
+    {
+      "class_id": 2,
+      "class_name": "Pedestrian",
+      "train": 84259,
+      "val": 18054,
+      "test": 18052,
+      "total": 120365,
+      "train_images": 4462,
+      "val_images": 903,
+      "test_images": 850,
+      "total_images": 6215,
+      "share_pct": 30.41163659149136
+    },
+    {
+      "class_id": 3,
+      "class_name": "Traffic Light-Red Light",
+      "train": 5399,
+      "val": 1154,
+      "test": 1154,
+      "total": 7707,
+      "train_images": 2626,
+      "val_images": 565,
+      "test_images": 586,
+      "total_images": 3777,
+      "share_pct": 1.9472644307782487
+    },
+    {
+      "class_id": 4,
+      "class_name": "Traffic Light-Yellow Light",
+      "train": 185,
+      "val": 40,
+      "test": 40,
+      "total": 265,
+      "train_images": 119,
+      "val_images": 29,
+      "test_images": 28,
+      "total_images": 176,
+      "share_pct": 0.06695537487430077
+    },
+    {
+      "class_id": 5,
+      "class_name": "Traffic Light-Green Light",
+      "train": 3743,
+      "val": 800,
+      "test": 801,
+      "total": 5344,
+      "train_images": 2036,
+      "val_images": 450,
+      "test_images": 445,
+      "total_images": 2931,
+      "share_pct": 1.350224616333069
+    },
+    {
+      "class_id": 6,
+      "class_name": "Traffic Light-Off",
+      "train": 355,
+      "val": 76,
+      "test": 76,
+      "total": 507,
+      "train_images": 227,
+      "val_images": 49,
+      "test_images": 52,
+      "total_images": 328,
+      "share_pct": 0.12809952853309617
+    }
+  ],
+  "class_split_proportions": [
+    {
+      "class_id": 0,
+      "class_name": "Motor Vehicle",
+      "total": 205663,
+      "train_share": 0.69987309336147,
+      "train_deviation_pp": -0.007586895655042891,
+      "val_share": 0.15000267427782343,
+      "val_deviation_pp": -0.0012738091487246583,
+      "test_share": 0.1501242323607066,
+      "test_deviation_pp": 0.008860704803761998,
+      "max_abs_deviation_pp": 0.008860704803761998
+    },
+    {
+      "class_id": 1,
+      "class_name": "Non_motorized Vehicle",
+      "total": 55935,
+      "train_share": 0.6999374273710557,
+      "train_deviation_pp": -0.0011534946964708581,
+      "val_share": 0.15017430946634486,
+      "val_deviation_pp": 0.015889709703417743,
+      "test_share": 0.14988826316259946,
+      "test_deviation_pp": -0.014736215006952436,
+      "max_abs_deviation_pp": 0.015889709703417743
+    },
+    {
+      "class_id": 2,
+      "class_name": "Pedestrian",
+      "total": 120365,
+      "train_share": 0.7000290782204129,
+      "train_deviation_pp": 0.00801159023925413,
+      "val_share": 0.14999376895276867,
+      "val_deviation_pp": -0.0021643416542010963,
+      "test_share": 0.14997715282681842,
+      "test_deviation_pp": -0.005847248585055809,
+      "max_abs_deviation_pp": 0.00801159023925413
+    },
+    {
+      "class_id": 3,
+      "class_name": "Traffic Light-Red Light",
+      "total": 7707,
+      "train_share": 0.7005319839107305,
+      "train_deviation_pp": 0.05830215927100646,
+      "val_share": 0.14973400804463474,
+      "val_deviation_pp": -0.02814043246759379,
+      "test_share": 0.14973400804463474,
+      "test_deviation_pp": -0.030161726803423772,
+      "max_abs_deviation_pp": 0.05830215927100646
+    },
+    {
+      "class_id": 4,
+      "class_name": "Traffic Light-Yellow Light",
+      "total": 265,
+      "train_share": 0.6981132075471698,
+      "train_deviation_pp": -0.18357547708506283,
+      "val_share": 0.1509433962264151,
+      "val_deviation_pp": 0.09279838571044086,
+      "test_share": 0.1509433962264151,
+      "test_deviation_pp": 0.09077709137461087,
+      "max_abs_deviation_pp": 0.18357547708506283
+    },
+    {
+      "class_id": 5,
+      "class_name": "Traffic Light-Green Light",
+      "total": 5344,
+      "train_share": 0.7004116766467066,
+      "train_deviation_pp": 0.04627143286861646,
+      "val_share": 0.1497005988023952,
+      "val_deviation_pp": -0.03148135669154839,
+      "test_share": 0.14988772455089822,
+      "test_deviation_pp": -0.014790076177076394,
+      "max_abs_deviation_pp": 0.04627143286861646
+    },
+    {
+      "class_id": 6,
+      "class_name": "Traffic Light-Off",
+      "total": 507,
+      "train_share": 0.7001972386587771,
+      "train_deviation_pp": 0.024827634075674787,
+      "val_share": 0.14990138067061143,
+      "val_deviation_pp": -0.011403169869925178,
+      "test_share": 0.14990138067061143,
+      "test_deviation_pp": -0.01342446420575516,
+      "max_abs_deviation_pp": 0.024827634075674787
+    }
+  ],
+  "long_tail": {
+    "most_frequent_classes": [
+      "Motor Vehicle"
+    ],
+    "max_class_count": 205663,
+    "least_frequent_classes": [
+      "Traffic Light-Yellow Light"
+    ],
+    "min_positive_class_count": 265,
+    "max_min_ratio": 776.0867924528302
+  },
+  "bbox_size": {
+    "area_thresholds_px2": {
+      "small_lt": 1024,
+      "medium_lt": 9216
+    },
+    "overall": {
+      "sized_instances": 395786,
+      "small": 241663,
+      "medium": 133929,
+      "large": 20194,
+      "small_pct": 61.05900663489866,
+      "medium_pct": 33.838741137887645,
+      "large_pct": 5.102252227213696,
+      "median_area_px2": 672.0140000700001,
+      "median_side_px": 25.92323282443762
+    },
+    "per_class": [
+      {
+        "class_id": 0,
+        "class_name": "Motor Vehicle",
+        "sized_instances": 205663,
+        "small": 94490,
+        "medium": 92375,
+        "large": 18798,
+        "small_pct": 45.944093006520376,
+        "medium_pct": 44.91571162532881,
+        "large_pct": 9.14019536815081,
+        "median_area_px2": 1200.0192000768,
+        "median_side_px": 34.641293279506755,
+        "p95_side_px": 119.37336386313322
+      },
+      {
+        "class_id": 1,
+        "class_name": "Non_motorized Vehicle",
+        "sized_instances": 55935,
+        "small": 38575,
+        "medium": 16543,
+        "large": 817,
+        "small_pct": 68.96397604362207,
+        "medium_pct": 29.575400017877897,
+        "large_pct": 1.4606239385000446,
+        "median_area_px2": 578.0085,
+        "median_side_px": 24.041807336388004,
+        "p95_side_px": 66.9649336929432
+      },
+      {
+        "class_id": 2,
+        "class_name": "Pedestrian",
+        "sized_instances": 120365,
+        "small": 101125,
+        "medium": 18807,
+        "large": 433,
+        "small_pct": 84.01528683587422,
+        "medium_pct": 15.624974037303202,
+        "large_pct": 0.3597391268225813,
+        "median_area_px2": 300.0,
+        "median_side_px": 17.320508075688775,
+        "p95_side_px": 47.9166782014363
+      },
+      {
+        "class_id": 3,
+        "class_name": "Traffic Light-Red Light",
+        "sized_instances": 7707,
+        "small": 4274,
+        "medium": 3377,
+        "large": 56,
+        "small_pct": 55.45607888932139,
+        "medium_pct": 43.81730893992474,
+        "large_pct": 0.7266121707538601,
+        "median_area_px2": 912.0199200768001,
+        "median_side_px": 30.199667549110536,
+        "p95_side_px": 58.26642223387326
+      },
+      {
+        "class_id": 4,
+        "class_name": "Traffic Light-Yellow Light",
+        "sized_instances": 265,
+        "small": 111,
+        "medium": 151,
+        "large": 3,
+        "small_pct": 41.88679245283019,
+        "medium_pct": 56.9811320754717,
+        "large_pct": 1.1320754716981132,
+        "median_area_px2": 1188.0345599999998,
+        "median_side_px": 34.46787721923124,
+        "p95_side_px": 70.78471377168069
+      },
+      {
+        "class_id": 5,
+        "class_name": "Traffic Light-Green Light",
+        "sized_instances": 5344,
+        "small": 2755,
+        "medium": 2505,
+        "large": 84,
+        "small_pct": 51.553143712574844,
+        "medium_pct": 46.875,
+        "large_pct": 1.5718562874251496,
+        "median_area_px2": 992.01024,
+        "median_side_px": 31.496194055790294,
+        "p95_side_px": 68.96862457024828
+      },
+      {
+        "class_id": 6,
+        "class_name": "Traffic Light-Off",
+        "sized_instances": 507,
+        "small": 333,
+        "medium": 171,
+        "large": 3,
+        "small_pct": 65.68047337278107,
+        "medium_pct": 33.72781065088758,
+        "large_pct": 0.591715976331361,
+        "median_area_px2": 675.0144,
+        "median_side_px": 25.98103924018437,
+        "p95_side_px": 50.80918837413464
+      }
+    ]
+  },
+  "validation": {
+    "filename_overlaps": [],
+    "cross_split_image_hash_duplicates": [
+      {
+        "sha256": "0bea9d13456e6aa7a92ad1af21a89960eb66916855ed8a2c3d0371b1d7d37bd0",
+        "splits": [
+          "train",
+          "val"
+        ],
+        "files": [
+          "images/train/0000022_00000_d_0000004.jpg",
+          "images/val/0000023_00000_d_0000008.jpg"
+        ]
+      }
+    ],
+    "within_split_image_hash_duplicates": [
+      {
+        "sha256": "094db39c7c57e6d9686f823ab72a5ee92d57dc874d08428b3a01e66ad0c91ccc",
+        "splits": [
+          "test"
+        ],
+        "files": [
+          "images/test/9999950_00000_d_0000079.jpg",
+          "images/test/9999950_00000_d_10000080.jpg"
+        ]
+      },
+      {
+        "sha256": "382de736b27ad4b54466c5c65cec1bbe5d369a8a735605b5ba68fcf285c28067",
+        "splits": [
+          "val"
+        ],
+        "files": [
+          "images/val/0000239_06450_d_0000017.jpg",
+          "images/val/0000239_06950_d_0000018.jpg"
+        ]
+      }
+    ],
+    "unlabeled_image_counts": {
+      "train": 0,
+      "val": 0,
+      "test": 0
+    },
+    "unlabeled_image_examples": {
+      "train": [],
+      "val": [],
+      "test": []
+    },
+    "orphan_label_counts": {
+      "train": 0,
+      "val": 0,
+      "test": 0
+    },
+    "unreadable_image_count": 0,
+    "invalid_label_line_count": 0,
+    "valid_boxes_without_pixel_size": 0,
+    "issue_counts": [
+      {
+        "level": "ERROR",
+        "category": "split_overlap_image_hash",
+        "count": 1
+      },
+      {
+        "level": "WARN",
+        "category": "duplicate_image_within_split",
+        "count": 2
+      }
+    ]
+  }
+}

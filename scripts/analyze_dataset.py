@@ -819,65 +819,80 @@ def plot_class_distribution(analysis: Analysis, output_path: Path, plt: Any) -> 
     total_instances = summary["total_instances"]
     long_tail = summary["long_tail"]
 
-    fig, ax = plt.subplots(figsize=(10.6, 6.2), dpi=200)
+    # 横向条形为较长的英文类别名留出空间；当类别数量差异悬殊时，
+    # 再在右下角空白处嵌入稀有类别放大图，避免小柱在主图中不可读。
+    max_total = max((row["total"] for row in rows), default=0)
+    positions = list(range(len(names)))
+    wrapped_names = [
+        str(name).replace("Traffic Light-", "Traffic Light-\n") if len(str(name)) > 20 else str(name)
+        for name in names
+    ]
+
+    fig, ax = plt.subplots(figsize=(11.6, 6.8), dpi=200)
     fig.patch.set_facecolor("#FFFFFF")
     ax.set_facecolor("#FFFFFF")
-    x_positions = list(range(len(names)))
-    bottoms = [0] * len(names)
 
-    for split in SPLITS:
-        values = [row[split] for row in rows]
-        bars = ax.bar(
-            x_positions,
-            values,
-            bottom=bottoms,
-            width=0.62,
-            color=SPLIT_COLORS[split],
-            edgecolor="#FFFFFF",
-            linewidth=1.0,
-            label=split,
-            zorder=3,
-        )
-        for bar, value, bottom in zip(bars, values, bottoms):
-            if value > 0:
-                ax.text(
-                    bar.get_x() + bar.get_width() / 2,
-                    bottom + value / 2,
-                    str(value),
-                    ha="center",
-                    va="center",
-                    color="#FFFFFF",
-                    fontsize=8.5,
-                    fontweight="bold",
-                    zorder=4,
-                )
-        bottoms = [bottom + value for bottom, value in zip(bottoms, values)]
+    def draw_stacked(
+        target: Any, target_rows: Sequence[dict[str, Any]], scale_max: int, label_threshold: float
+    ) -> None:
+        local_lefts = [0.0] * len(target_rows)
+        local_positions = list(range(len(target_rows)))
+        for split in SPLITS:
+            values = [row[split] for row in target_rows]
+            bars = target.barh(
+                local_positions,
+                values,
+                left=local_lefts,
+                height=0.62,
+                color=SPLIT_COLORS[split],
+                edgecolor="#FFFFFF",
+                linewidth=0.9,
+                label=split,
+                zorder=3,
+            )
+            for bar, value, left in zip(bars, values, local_lefts):
+                # 仅在色块足够宽时显示内部数字，极窄色块改由柱端合计表达。
+                if value > 0 and value / scale_max >= label_threshold:
+                    target.text(
+                        left + value / 2,
+                        bar.get_y() + bar.get_height() / 2,
+                        f"{value:,}",
+                        ha="center",
+                        va="center",
+                        color="#FFFFFF",
+                        fontsize=8.3,
+                        fontweight="bold",
+                        zorder=4,
+                    )
+            local_lefts = [left + value for left, value in zip(local_lefts, values)]
 
-    for x, total in zip(x_positions, bottoms):
+    draw_stacked(ax, rows, max_total, label_threshold=0.055)
+    for y, row in zip(positions, rows):
         ax.text(
-            x,
-            total + max(bottoms, default=0) * 0.015,
-            f"{total:,}",
-            ha="center",
-            va="bottom",
+            max(row["total"], 0) + max_total * 0.018,
+            y,
+            f"{row['total']:,}  ({_fmt_pct(row['share_pct'])})",
+            ha="left",
+            va="center",
             color="#111827",
-            fontsize=10,
+            fontsize=9,
             fontweight="bold",
         )
 
-    ax.set_xticks(x_positions, names)
-    ax.set_ylabel("标注实例数（个）", color="#374151", labelpad=10)
-    ax.set_xlabel("目标类别", color="#374151", labelpad=10)
-    ax.grid(axis="y", color="#E5E7EB", linewidth=0.8, zorder=0)
+    ax.set_yticks(positions, wrapped_names)
+    ax.invert_yaxis()
+    ax.set_xlim(0, max_total * 1.28 if max_total else 1)
+    ax.set_xlabel("标注实例数（个）", color="#374151", labelpad=10)
+    ax.set_ylabel("目标类别", color="#374151", labelpad=10)
+    ax.grid(axis="x", color="#E5E7EB", linewidth=0.8, zorder=0)
     ax.set_axisbelow(True)
-    ax.tick_params(colors="#374151", labelsize=10)
+    ax.tick_params(colors="#374151", labelsize=8.8)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.spines["left"].set_color("#D1D5DB")
     ax.spines["bottom"].set_color("#D1D5DB")
-    ax.yaxis.set_major_locator(plt.MaxNLocator(integer=True))
-    max_total = max(bottoms, default=0)
-    ax.set_ylim(0, max_total * 1.18 if max_total else 1)
+    ax.xaxis.set_major_locator(plt.MaxNLocator(nbins=7, integer=True))
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda value, _pos: f"{int(value):,}"))
 
     ax.set_title(
         f"{len(names)} 类交通目标实例分布",
@@ -892,9 +907,7 @@ def plot_class_distribution(analysis: Analysis, output_path: Path, plt: Any) -> 
         f"图片 {summary['total_images']:,} 张"
     )
     if long_tail["max_min_ratio"] is not None and long_tail["least_frequent_classes"]:
-        subtitle += (
-            f" · 最多/最少类实例比 {long_tail['max_min_ratio']:.2f}"
-        )
+        subtitle += f" · 最多/最少类实例比 {long_tail['max_min_ratio']:.2f}"
     ax.text(0, 1.025, subtitle, transform=ax.transAxes, ha="left", va="bottom", fontsize=10, color="#6B7280")
     legend = ax.legend(
         title="数据子集",
@@ -908,10 +921,42 @@ def plot_class_distribution(analysis: Analysis, output_path: Path, plt: Any) -> 
         columnspacing=1.2,
     )
     legend.get_title().set_color("#374151")
+
+    rare_rows = [row for row in rows if 0 < row["total"] < max_total * 0.10]
+    if len(rare_rows) >= 2:
+        inset = ax.inset_axes([0.52, 0.12, 0.45, 0.38], zorder=6)
+        inset.set_facecolor("#F9FAFB")
+        for spine in inset.spines.values():
+            spine.set_color("#CBD5E1")
+            spine.set_linewidth(0.8)
+        rare_max = max(row["total"] for row in rare_rows)
+        draw_stacked(inset, rare_rows, rare_max, label_threshold=0.085)
+        for y, row in enumerate(rare_rows):
+            inset.text(
+                row["total"] + rare_max * 0.025,
+                y,
+                f"{row['total']:,}",
+                ha="left",
+                va="center",
+                color="#111827",
+                fontsize=7.8,
+                fontweight="bold",
+            )
+        inset.set_yticks(list(range(len(rare_rows))), [row["class_name"].replace("Traffic Light-", "") for row in rare_rows])
+        inset.invert_yaxis()
+        inset.set_xlim(0, rare_max * 1.20)
+        inset.tick_params(axis="y", labelsize=7.7, colors="#374151", length=0, pad=4)
+        inset.tick_params(axis="x", labelsize=7, colors="#6B7280")
+        inset.grid(axis="x", color="#E5E7EB", linewidth=0.65, zorder=0)
+        inset.set_axisbelow(True)
+        inset.xaxis.set_major_locator(plt.MaxNLocator(nbins=4, integer=True))
+        inset.xaxis.set_major_formatter(plt.FuncFormatter(lambda value, _pos: f"{int(value):,}"))
+        inset.set_title("稀有类别局部放大（各自线性刻度）", loc="left", fontsize=8.8, color="#374151", pad=6)
+
     fig.text(
         0.012,
         0.012,
-        "统计口径：有效标注框实例数；柱顶为三类合计。数据源：data.yaml 与 YOLO 标注。",
+        "统计口径：有效标注框实例数；条端为三类合计及占全部实例比例。数据源：data.yaml 与 YOLO 标注。",
         fontsize=8.5,
         color="#6B7280",
     )
@@ -1129,8 +1174,9 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
             "",
             f"## {len(names)} 类实例分布与长尾",
             "",
-            f"类别柱状图见 [class_distribution.png]({figure_prefix}/class_distribution.png)，"
-            "图中每根柱子按 train/val/test 堆叠，柱顶是三类合计。",
+            f"类别分布图见 [class_distribution.png]({figure_prefix}/class_distribution.png)，"
+            "图中每根横向条形按 train/val/test 堆叠，条端标注三类合计与占比；"
+            "当类别数量差异悬殊时，右下角嵌图单独放大稀有类别。",
             "",
         ]
     )
