@@ -7,9 +7,10 @@
 | 需求分析 | F | 待编写 |
 | 系统设计说明 | F | 待编写 |
 | [API 接口文档](api.md) | B | 已完成 |
-| [环境配置文档](environment.md) | D | 已完成首版（Windows / macOS / Colab） |
+| [环境配置文档](environment.md) | D | 已完成（Windows / macOS / Colab，含本机 CUDA 训练实测） |
 | [数据说明与探查方法](data.md) | D | 已按最终数据更新（含真实统计、质量发现与报告稿） |
 | [数据探查自动报告](data-report.md) | D | 已完成：12,802 张图片、395,786 个实例；含重复/泄漏核查 |
+| [前后端联调记录](integration-test.md) | E | 已完成 |
 | 操作手册与常见问题 | F / E | 待编写 |
 | AI 实验报告 | A | 待编写 |
 

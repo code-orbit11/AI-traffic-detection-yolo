@@ -11,12 +11,16 @@
   var DEFS = [
     {
       id: 0, zh: '机动车', en: 'vehicle', color: '#2563eb', alias: 'car',
-      keys: ['机动车', '汽车', '车辆', 'car', 'vehicle', 'bus', 'truck', 'van', 'taxi', 'motor', 'automobile']
+      keys: ['机动车', '汽车', '车辆', 'car', 'vehicle', 'bus', 'truck', 'van', 'taxi', 'motor', 'automobile',
+        // best.pt / data.yaml 的真实类名（完整精确别名，避免被 motor / vehicle 的包含匹配抢走）
+        'Motor Vehicle']
     },
     {
       id: 1, zh: '非机动车', en: 'non-motor', color: '#7c3aed', alias: 'bike',
       keys: ['非机动车', '自行车', '电动车', '摩托', 'bicycle', 'bike', 'non-motor', 'nonmotor', 'non_motor',
-        'cyclist', 'e-bike', 'ebike', 'motorcycle', 'scooter', 'rider']
+        'cyclist', 'e-bike', 'ebike', 'motorcycle', 'scooter', 'motorbike', 'rider',
+        // best.pt 真实类名：Non_motorized Vehicle（注意它也包含 motor、vehicle，必须靠完整别名/最长匹配命中）
+        'Non_motorized Vehicle', 'Non-motorized vehicle', 'Non motorized vehicle']
     },
     {
       id: 2, zh: '行人', en: 'pedestrian', color: '#16a34a', alias: 'person',
@@ -24,26 +28,37 @@
     },
     {
       id: 3, zh: '红灯', en: 'red light', color: '#dc2626', alias: 'red',
-      keys: ['红灯', 'red', 'red_light', 'redlight', 'red light', 'stop', 'tl_red', 'traffic_light_red']
+      keys: ['红灯', 'red', 'red_light', 'redlight', 'red light', 'stop', 'tl_red', 'traffic_light_red',
+        'Traffic Light-Red Light']
     },
     {
       id: 4, zh: '黄灯', en: 'yellow light', color: '#f59e0b', alias: 'yellow',
-      keys: ['黄灯', 'yellow', 'yellow_light', 'yellowlight', 'yellow light', 'amber', 'tl_yellow']
+      keys: ['黄灯', 'yellow', 'yellow_light', 'yellowlight', 'yellow light', 'amber', 'tl_yellow',
+        'Traffic Light-Yellow Light']
     },
     {
       id: 5, zh: '绿灯', en: 'green light', color: '#0ea5e9', alias: 'green',
-      keys: ['绿灯', 'green', 'green_light', 'greenlight', 'green light', 'go', 'tl_green']
+      keys: ['绿灯', 'green', 'green_light', 'greenlight', 'green light', 'go', 'tl_green',
+        'Traffic Light-Green Light']
     },
     {
       id: 6, zh: '交通灯关闭', en: 'light off', color: '#64748b', alias: 'off',
-      keys: ['交通灯关闭', '灯关闭', '关闭', 'off', 'light_off', 'traffic_light_off', 'dark', 'unlit', 'none']
+      keys: ['交通灯关闭', '灯关闭', '关闭', 'off', 'light_off', 'traffic_light_off', 'dark', 'unlit', 'none',
+        'Traffic Light-Off', 'Traffic Light Off']
     }
   ];
 
   var UNKNOWN_COLOR = '#0f766e';
 
+  /**
+   * 类名归一化：去首尾空格、转小写，并把 空格 / 下划线 / 连字符 统一成单个空格。
+   * 这样 "Non_motorized Vehicle"、"non-motorized vehicle"、"non motorized vehicle"
+   * 会归一成同一个名字 "non motorized vehicle"，别名表只需写一份即可。
+   */
   function normalizeName(name) {
-    return String(name == null ? '' : name).trim().toLowerCase().replace(/\s+/g, ' ');
+    return String(name == null ? '' : name).trim().toLowerCase()
+      .replace(/[\s_\-]+/g, ' ')
+      .trim();
   }
 
   /**
@@ -65,16 +80,23 @@
           }
         }
       }
-      // 2. 包含匹配（例如 "traffic light (red)" / "car_1"）
+      // 2. 包含匹配（例如 "traffic light (red)" / "car_1"）：
+      //    在所有类别中取「最长的命中 key」，而不是按类别顺序先到先得。
+      //    原因："Non_motorized Vehicle" 同时包含 0 类的 motor / vehicle 和 1 类的 non motor，
+      //    按顺序会被 0 类先命中；取最长命中则 "non motor"（9 字符）胜出，落到 1 类非机动车。
+      var best = null;
+      var bestLen = 0;
       for (var k = 0; k < DEFS.length; k++) {
         var ks = DEFS[k].keys;
         for (var m = 0; m < ks.length; m++) {
           var key = normalizeName(ks[m]);
-          if (key.length >= 3 && raw.indexOf(key) !== -1) {
-            return attach(DEFS[k]);
+          if (key.length >= 3 && key.length > bestLen && raw.indexOf(key) !== -1) {
+            best = DEFS[k];
+            bestLen = key.length;
           }
         }
       }
+      if (best) return attach(best);
     }
 
     // 3. 用类别 id 兜底（顺序与 data.yaml 一致）

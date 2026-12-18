@@ -70,7 +70,7 @@ HTTP 状态码按语义给：`400` 参数错误、`413` 文件过大、`500` 推
 | 置信度叫 `score` / `conf` | 自动识别 |
 | 框写成 `{x, y, w, h}` 或 `x1,y1,x2,y2` 平铺 | 自动转换 |
 | 框是 0~1 归一化坐标 | 自动按原图尺寸放大 |
-| 类别名是英文（`car` / `pedestrian` / `red_light`…） | 按别名表归一到中文 7 类，颜色统计都不乱 |
+| 类别名是英文（`car` / `pedestrian` / `red_light`…，以及 `best.pt` 的 `Motor Vehicle` / `Non_motorized Vehicle` / `Traffic Light-Red Light` 等） | 按别名表归一到中文 7 类，颜色统计都不乱；包含匹配取最长命中，`Non_motorized Vehicle` 不会误判成机动车 |
 | 该图没有目标 | 显示"未检测到目标"提示，不算错误 |
 
 ---
