@@ -153,7 +153,7 @@ class AnalyzeDatasetTestCase(unittest.TestCase):
         )
         # val 的图片内容与 train 完全相同，只是文件名和目录变了；覆盖其占位图。
         shutil.copyfile(self.root / "images/train/original.png", self.root / "images/val/renamed_copy.png")
-        _write_label(self.root, "train", "original", ["0 0.5 0.5 0.5 0.5"])
+        _write_label(self.root, "train", "original", ["0 0.5 0.5 0.5 0.5", "0 0.5 0.5 0.5 0.5"])
         _write_label(self.root, "val", "renamed_copy", ["1 0.5 0.5 0.2 0.2"])
         _write_label(
             self.root,
@@ -177,14 +177,18 @@ class AnalyzeDatasetTestCase(unittest.TestCase):
         self.assertEqual(overlap["splits"], ["train", "val"])
         self.assertEqual(len(overlap["files"]), 2)
         self.assertEqual(validation["filename_overlaps"], [])
-        # 类别越界 1 行 + 出界 2 行 + 列数错误 1 行；合法框只有 test 的类别 6。
+        # 类别越界 1 行 + 出界 2 行 + 列数错误 1 行；train 另有一个与首行相同的重复有效框。
         self.assertEqual(validation["invalid_label_line_count"], 4)
-        self.assertEqual(result.summary["total_instances"], 3)
+        self.assertEqual(result.summary["total_instances"], 4)
+        self.assertEqual(validation["duplicate_label_box_count"], 1)
+        self.assertEqual(validation["duplicate_label_box_file_count"], 1)
+        self.assertEqual(validation["duplicate_label_box_by_split"], {"train": 1, "val": 0, "test": 0})
         categories = {issue.category for issue in result.issues}
         self.assertIn("split_overlap_image_hash", categories)
         self.assertIn("class_id_out_of_range", categories)
         self.assertIn("box_out_of_bounds", categories)
         self.assertIn("invalid_label_format", categories)
+        self.assertIn("duplicate_label_box", categories)
 
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
@@ -203,6 +207,7 @@ class AnalyzeDatasetTestCase(unittest.TestCase):
         self.assertEqual(code, 2)
         report_text = self.report.read_text(encoding="utf-8")
         self.assertIn("发现跨子集内容重复", report_text)
+        self.assertIn("1 个重复标注框", report_text)
         self.assertFalse((self.output / "class_distribution.png").exists())
         with (self.output / "validation_issues.csv").open(encoding="utf-8", newline="") as stream:
             issues = list(csv.DictReader(stream))

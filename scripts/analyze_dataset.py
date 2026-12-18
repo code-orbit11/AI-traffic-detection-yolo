@@ -42,7 +42,7 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 SMALL_AREA_PX2 = 32**2  # COCO 口径：area < 32^2 为小目标
 MEDIUM_AREA_PX2 = 96**2  # 32^2 <= area < 96^2 为中目标
 EDGE_TOLERANCE = 1e-6
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SPLIT_COLORS = {"train": "#2563EB", "val": "#F59E0B", "test": "#10B981"}
 SIZE_COLORS = {"small": "#EF4444", "medium": "#3B82F6", "large": "#10B981"}
@@ -186,6 +186,7 @@ def _parse_label_file(
     """解析一份 YOLO 检测标注；格式不合法的行进入问题清单，不计入统计。"""
     boxes: list[Box] = []
     rel = f"labels/{split}/{key}.txt"
+    first_seen: dict[tuple[int, float, float, float, float], int] = {}
     try:
         lines = label_path.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeError) as exc:
@@ -311,6 +312,20 @@ def _parse_label_file(
         if image is not None and image.readable and image.width and image.height:
             area_px2 = width * image.width * height * image.height
             side_px = math.sqrt(area_px2)
+        box_key = (class_id, x_center, y_center, width, height)
+        if box_key in first_seen:
+            _add_issue(
+                issues,
+                "WARN",
+                "duplicate_label_box",
+                f"与第 {first_seen[box_key]} 行的类别和归一化坐标完全相同，属于重复标注框；"
+                "本报告保留原始统计，不修改冻结标注",
+                split=split,
+                file=rel,
+                line=line_no,
+            )
+        else:
+            first_seen[box_key] = line_no
         boxes.append(Box(split, key, class_id, area_px2, side_px))
     return boxes
 
@@ -625,6 +640,15 @@ def analyze_dataset(dataset_root: Path, data_yaml: Path) -> Analysis:
     invalid_label_lines = sum(1 for issue in issues if issue.category in invalid_label_categories)
     unreadable_count = sum(1 for issue in issues if issue.category == "unreadable_image")
     unsized_boxes = sum(1 for box in all_boxes if box.side_px is None)
+    duplicate_box_issues = [issue for issue in issues if issue.category == "duplicate_label_box"]
+    duplicate_box_groups = Counter((issue.split, issue.file) for issue in duplicate_box_issues)
+    duplicate_box_files = [
+        {"split": split, "file": file, "duplicate_boxes": count}
+        for (split, file), count in sorted(duplicate_box_groups.items())
+    ]
+    duplicate_box_by_split = {
+        split: sum(1 for issue in duplicate_box_issues if issue.split == split) for split in SPLITS
+    }
 
     fingerprint_source = "\n".join(
         f"{split}:{key}:{image_infos[(split, key)].sha256}"
@@ -684,6 +708,10 @@ def analyze_dataset(dataset_root: Path, data_yaml: Path) -> Analysis:
             "orphan_label_counts": orphan_label_counts,
             "unreadable_image_count": unreadable_count,
             "invalid_label_line_count": invalid_label_lines,
+            "duplicate_label_box_count": len(duplicate_box_issues),
+            "duplicate_label_box_file_count": len(duplicate_box_files),
+            "duplicate_label_box_files": duplicate_box_files,
+            "duplicate_label_box_by_split": duplicate_box_by_split,
             "valid_boxes_without_pixel_size": unsized_boxes,
             "issue_counts": [
                 {"level": level, "category": category, "count": count}
@@ -1292,11 +1320,20 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
         ["不可读或损坏图片", _fmt_int(validation["unreadable_image_count"]), "张；对应标注不纳入有效统计"],
         ["孤立标注文件（无图片）", _fmt_int(sum(validation["orphan_label_counts"].values())), "个；其标注不纳入统计"],
         ["格式或边界不合法的标注行", _fmt_int(validation["invalid_label_line_count"]), "行；明细见 validation_issues.csv"],
+        [
+            "标注文件内重复标注框",
+            _fmt_int(validation["duplicate_label_box_count"]),
+            "个；同一 TXT 内类别和归一化坐标完全相同，原文件未修改",
+        ],
     ]
     lines.extend(_md_table(["检查项", "数量", "说明"], check_rows))
     lines.append("")
     if validation["cross_split_image_hash_duplicates"]:
-        lines.append("**结论：发现跨子集内容重复，当前划分未通过无泄漏检查。** A 应在训练前剔除重复样本并重新划分，随后重跑本脚本。")
+        lines.append(
+            "**结论：发现跨子集内容重复，当前划分未通过无泄漏检查。** "
+            "本报告按冻结数据如实记录，不修改原始图片、标注或划分；若后续数据版本允许治理，"
+            "应由数据责任方评估去重或重新分组后重跑本脚本。"
+        )
         lines.append("")
         lines.append("跨子集内容重复示例（最多列前 10 组）：")
         lines.append("")
@@ -1315,6 +1352,22 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
                 "",
                 "存在同名但内容不同的图片。它们不构成本脚本定义的内容重复，但应确认不是不同版本的同一样本；"
                 "完整清单见 analysis_summary.json。",
+            ]
+        )
+    duplicate_box_count = validation["duplicate_label_box_count"]
+    if duplicate_box_count:
+        by_split = validation["duplicate_label_box_by_split"]
+        lines.extend(
+            [
+                "",
+                f"此外，冻结标注中发现 **{duplicate_box_count} 个重复标注框**，涉及 "
+                f"**{validation['duplicate_label_box_file_count']} 份 TXT**"
+                f"（train {by_split['train']} 个、val {by_split['val']} 个、test {by_split['test']} 个）。"
+                "重复框指同一标注文件中类别与归一化坐标数值完全相同的重复行；脚本只记录 WARN，"
+                "不修改原始 TXT，本报告的有效实例与类别分布仍按原始有效行统计。"
+                "本项目使用的 Ultralytics 8.4.240 在建立训练/评估缓存时会去除这些重复框，"
+                f"因此其实际参与建模的框数比原始有效实例少 {duplicate_box_count} 个；"
+                "详细文件与行号见 validation_issues.csv 和 analysis_summary.json。",
             ]
         )
 

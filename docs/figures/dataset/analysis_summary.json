@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "dataset_name": "traffic",
   "image_content_fingerprint_sha256": "5e970a3d0a2a43ed74fd5fc1ae04fa65f33076c80ec5308264213c7d727fe1e6",
   "class_names": [
@@ -415,6 +415,50 @@
     },
     "unreadable_image_count": 0,
     "invalid_label_line_count": 0,
+    "duplicate_label_box_count": 7,
+    "duplicate_label_box_file_count": 7,
+    "duplicate_label_box_files": [
+      {
+        "split": "test",
+        "file": "labels/test/0000140_00118_d_0000002.txt",
+        "duplicate_boxes": 1
+      },
+      {
+        "split": "train",
+        "file": "labels/train/0000137_02220_d_0000163.txt",
+        "duplicate_boxes": 1
+      },
+      {
+        "split": "train",
+        "file": "labels/train/9999945_00000_d_0000114.txt",
+        "duplicate_boxes": 1
+      },
+      {
+        "split": "train",
+        "file": "labels/train/9999981_00000_d_0000047.txt",
+        "duplicate_boxes": 1
+      },
+      {
+        "split": "train",
+        "file": "labels/train/9999987_00000_d_0000049.txt",
+        "duplicate_boxes": 1
+      },
+      {
+        "split": "train",
+        "file": "labels/train/9999998_00077_d_0000062.txt",
+        "duplicate_boxes": 1
+      },
+      {
+        "split": "val",
+        "file": "labels/val/9999972_00000_d_0000158.txt",
+        "duplicate_boxes": 1
+      }
+    ],
+    "duplicate_label_box_by_split": {
+      "train": 5,
+      "val": 1,
+      "test": 1
+    },
     "valid_boxes_without_pixel_size": 0,
     "issue_counts": [
       {
@@ -426,6 +470,11 @@
         "level": "WARN",
         "category": "duplicate_image_within_split",
         "count": 2
+      },
+      {
+        "level": "WARN",
+        "category": "duplicate_label_box",
+        "count": 7
       }
     ]
   }
