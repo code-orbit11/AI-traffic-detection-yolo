@@ -10,6 +10,7 @@
 | [环境配置文档](environment.md) | D | 已完成首版（Windows / macOS / Colab） |
 | [数据说明与探查方法](data.md) | D | 已完成（接入约定、统计口径、报告草稿） |
 | 数据探查自动报告 | D | 脚本已完成；待 A 提供真实 `dataset/` 后运行生成 `data-report.md` |
+| [前后端联调记录](integration-test.md) | E | 已完成 |
 | 操作手册与常见问题 | F / E | 待编写 |
 | AI 实验报告 | A | 待编写 |
 
