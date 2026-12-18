@@ -7,7 +7,7 @@
 
 - 回归时间：2026-12-18
 - 回归人：B
-- 权重来源：iB 的 YOLOv8s 对比实验产出（`yolov8s_best.pt`，经微信转发）
+- 权重来源：A（微信转发时署名的号是 iB）的 YOLOv8s 对比实验产出（`yolov8s_best.pt`）
 - 运行环境：Windows 11、Python 3.14.3（`D:\App\Python`）、ultralytics 8.4.23、torch 2.10.0+cpu、Flask、**CPU 推理**
 
 ## 1. 权重信息
@@ -19,9 +19,11 @@
 | SHA256 | `62C025F7…D2069` | `311F2A33…4A13` |
 | task | `detect` | `detect` |
 | 类别数 | 7 | 7 |
-| 测试集 mAP@0.5 | 0.720（iB 实测） | 0.6426（iB 实测） |
-| 测试集 mAP@0.5:0.95 | 0.435（iB 实测） | 0.3739（iB 实测） |
-| RTX 4060 推理 | ≈4.2 ms/张（纯推理）、≈6.6 ms/张（含前后处理），iB 实测 | — |
+| 测试集 mAP@0.5 | 0.720（A 实测） | 0.6426（A 实测） |
+| 测试集 mAP@0.5:0.95 | 0.435（A 实测） | 0.3739（A 实测） |
+| 测试集 Precision | 比 V8n **+2.65 pp**（A 实测） | 基线 |
+| 测试集 Recall | 比 V8n **+6.79 pp**（A 实测） | 基线 |
+| RTX 4060 单张耗时（**含前后处理**，A 实测） | **6.6 ms**（约 1.57 倍） | **4.2 ms** |
 
 权重内部 `names` 与 `backend/weights/data.yaml` 逐项一致（0–6）：
 
@@ -35,10 +37,12 @@
 | 5 | `Traffic Light-Green Light` |
 | 6 | `Traffic Light-Off` |
 
-> 时延口径要分清：上表的 4.2 / 6.6 ms 是 iB 在 **RTX 4060 + CUDA 版 torch** 上测的；
-> 本次回归这台机器**没有 NVIDIA 显卡**（只有 AMD Radeon 780M 集显），装的是 `torch 2.10.0+cpu`，
-> `/api/health` 里 `device` 就是 `cpu`，同一张 demo 图单次推理 449.1 ms。两者不可比，
-> 报告里写加速比时不要混用这两组数字。
+> 时延口径（**别再写反**）：上表 4.2 / 6.6 ms 都是 **RTX 4060 + CUDA 版 torch 上「含前后处理」的端到端单张耗时**，
+> YOLOv8n 4.2 ms、YOLOv8s 6.6 ms，6.6 ÷ 4.2 ≈ **1.57 倍**。不存在「V8s 纯推理 4.2 ms」这回事，4.2 ms 是 V8n 的数。
+>
+> 本次回归这台机器没有 NVIDIA 显卡（只有 AMD Radeon 780M 集显），装的是 `torch 2.10.0+cpu`，
+> `/api/health` 里 `device` 就是 `cpu`，同一张 demo 图单次推理 449.1 ms。这个数只是**本机单次观测**（含 Flask 请求里的预处理与 NMS），
+> 不能当基准，也不能跟 4.2 / 6.6 折算加速比。Precision / Recall 只有相对 V8n 的差值（+2.65 pp / +6.79 pp），A 未给绝对值，这里不自行推算。
 
 ## 2. 代码改动
 
@@ -69,7 +73,7 @@ cd backend; python app.py            # 默认 127.0.0.1:5000
 | 指标 | YOLOv8n（2026-12-17 记录） | YOLOv8s（本次） |
 | --- | --- | --- |
 | 检出目标数 | 49 | 53 |
-| 推理耗时（CPU，单次观测） | 175.9 ms | 449.1 ms |
+| 推理耗时（本机 CPU，单次观测，非基准） | 175.9 ms | 449.1 ms |
 | `summary.counts` | 机动车 30 / 行人 12 / 非机动车 7 | 机动车 34 / 行人 11 / 非机动车 7 / 黄灯 1 |
 | 置信度最高目标 | `Motor Vehicle` 0.8937 | `Motor Vehicle` 0.8992，bbox `[1003, 645, 1284, 743]` |
 | `smoke_test.py` | 通过 | 通过 |
@@ -77,7 +81,7 @@ cd backend; python app.py            # 默认 127.0.0.1:5000
 
 ## 4. 没做的一步：本机没有测试集
 
-`yolov8s_best.pt` 的 mAP 是 iB 在训练环境里跑测试集得出的结果，本仓库不含
+`yolov8s_best.pt` 的 mAP / Precision / Recall 是 A 在训练环境里跑测试集得出的结果，本仓库不含
 `dataset/`（`.gitignore` 忽略，`data.yaml` 里的 `path` 是 Colab 的 `/content/datasets/traffic`），
 所以本机**没有复算 mAP**，只做了"换权重后接口契约不变"的回归。
 
@@ -92,7 +96,8 @@ python -c "from ultralytics import YOLO; m=YOLO('weights/best.pt'); print(m.val(
 
 ## 5. 结论
 
-- 部署候选按 iB 的实验结论定为 **YOLOv8s**：mAP@0.5 +0.0774、mAP@0.5:0.95 +0.0611，代价是权重 6.2 MB → 21.5 MB；
+- 部署候选按 A 的实验结论定为 **YOLOv8s**：mAP@0.5 +0.0774、mAP@0.5:0.95 +0.0611、Precision +2.65 pp、Recall +6.79 pp；
+  代价是权重 6.2 MB → 21.5 MB、RTX 4060 上单张端到端 4.2 ms → 6.6 ms（约 1.57 倍）；
 - 换权重后 `/api/health`、`/api/detect`、`/api/history` 的字段名、字段类型、状态码、bbox 语义全部不变，**前端与调用方零改动**；
 - 轻量备选留在 `backend/weights/yolov8n_best.pt`，要回退只需把它复制成 `best.pt` 再重启；
 - 权重文件不进 Git，各人本地放置。
