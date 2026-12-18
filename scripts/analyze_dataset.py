@@ -1399,7 +1399,7 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
             ]
         )
     lines.extend(
-        _md_table(["类别", "该子集合计实例", "train 占比", "val 占比", "test 占比", "最大绝对偏差（百分点）"], prop_rows)
+        _md_table(["类别", "该类合计实例", "train 占比", "val 占比", "test 占比", "最大绝对偏差（百分点）"], prop_rows)
     )
     deviations = [
         item["max_abs_deviation_pp"]

@@ -9,7 +9,7 @@
 | 公开数据集选型、下载、许可与引用 | A 已交付 zip；来源页面、许可与引用待正式回填 | D 不猜测数据集名称、下载链接或授权条款 |
 | 7 类标注与 `data.yaml` | 已交付并核验；固定路径 `/content/datasets/traffic`，7 类顺序未改 | A 交付，D 校验 |
 | 类别分布、尺寸分布与自动核验 | D 已完成真实统计、图表与哈希核查 | [data-report.md](data-report.md)、`scripts/analyze_dataset.py` |
-| Mosaic 关闭组 | D 按 A 指定参数运行 30 轮，结果独立保存 | D 负责；汇总对比与模型指标由 A 完成 |
+| Mosaic 关闭组 | D 已按 A 指定参数完成 30 轮训练及验证/测试评估，结果独立保存 | D 负责；汇总对比与模型指标由 A 完成 |
 | 环境依赖与环境配置 | D 已完成真机验证；RTX 4060 CUDA 训练环境可用 | `requirements.in`、`requirements.txt`、`docs/environment.md` |
 
 分工文档中 D 的关闭增强消融已获得 A 的固定参数：YOLOv8n、30 轮、640、batch 16、workers 2、seed 42、`mosaic=0.0`。运行目录与 A 的 `AI-traffic` 分开，训练结果不回写本条数据说明；Mosaic 开/关的最终对比结论由 A 根据两边结果汇总。

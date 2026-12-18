@@ -126,21 +126,23 @@ python -c "import torch; print('torch:', torch.__version__); print('CUDA可用:'
 
 ### 4.1 Windows 实机验证记录
 
-2026-12-16 在一台 Windows 11、AMD64、Python 3.12.7 的机器上完成了以下实测。测试机有 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB 显存，驱动 617.71），但这不等于 PyTorch 已安装 CUDA 版。
+2026-12-16 至 2026-12-18 在一台 Windows 11、AMD64、Python 3.12.7 的机器上完成了以下实测。测试机有 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB 显存，驱动 617.71）。首次按锁文件安装得到 CPU 版 PyTorch；随后为实际 GPU 训练替换了同版本官方 CUDA 13.2 wheel，最终环境与训练结果如下。
 
 | 验证项 | 实际结果 |
 | --- | --- |
 | 锁定依赖安装 | 在仓库根目录创建 `.venv`，`uv pip install -r requirements.txt` 成功安装 46 个包；虚拟环境约 940 MB |
-| 关键包导入 | Flask 3.1.3、Ultralytics 8.4.240、OpenCV 5.1.0.95、NumPy 2.5.5、Pillow 13.0.0、PyYAML 6.0.5、Matplotlib 3.11.2、torchvision 0.29.2、torch 2.15.0 均可导入 |
-| PyTorch CUDA | 当前锁定安装在 Windows 实际得到 `torch 2.15.0+cpu`，`torch.cuda.is_available()` 为 `False`；CPU 推理可用，**本地 GPU 训练尚未就绪** |
+| 关键包导入 | Flask 3.1.3、Ultralytics 8.4.240、OpenCV 5.1.0.95、NumPy 2.5.5、Pillow 13.0.0、PyYAML 6.0.5、Matplotlib 3.11.2 均可导入 |
+| 初次安装的 PyTorch | 直接按 `requirements.txt` 在本机 Windows 安装得到 `torch 2.15.0+cpu`、`torchvision 0.29.2+cpu`；此时 CUDA 不可用，仅 CPU 推理/分析就绪。这是 Windows 复现时需要注意的锁文件边界 |
+| 最终 PyTorch CUDA | 人工替换为同版本官方 `torch 2.15.0+cu132`、`torchvision 0.29.2+cu132` 后，`scripts/verify_environment.py` 输出“**环境就绪，PyTorch CUDA 训练可用**”：CUDA 13.2，1 张 RTX 4060 Laptop GPU（8.0 GB）；CUDA 矩阵乘法实测通过 |
 | 后端单元测试 | 在 `.venv` 中运行 23 项测试，全部通过 |
 | 数据脚本单元测试 | 在 `.venv` 的锁定依赖中运行 3 项测试，全部通过 |
 | 后端真实推理 | 显式指定 `--device cpu`，加载官方 `yolov8n.pt`（6,549,796 字节，COCO 80 类）；模型加载 2.33 秒，预热 184.2 毫秒 |
 | 真实接口冒烟 | 使用仓库 2047×1152、3.37 MB 的交通演示图，上传检测返回 20 个目标、单次 `inference_ms=57.8`；健康检查、JSON 字段、原图坐标、类别统计、SQLite 历史回看、上传原图和错误格式校验全部通过 |
+| 本地 GPU 训练 | 在最终 CUDA 环境中完成 YOLOv8n 关闭 Mosaic 组 30/30 轮：`mosaic=0.0`、`imgsz=640`、`batch=16`、`workers=2`、`seed=42`；`results.csv` 30 行完整，验证/测试与权重正常生成 |
 
-这里的 57.8 毫秒只是一次真实 CPU 推理的观测值，不是重复测量的模型对比延迟；官方 COCO 权重也只用于验证系统链路，其 80 类结果不能填入项目的 7 类模型效果表。冒烟测试生成的上传图片与 SQLite 记录已清理，官方权重保留在本地 `backend/weights/yolov8n.pt` 供后续复验，权重与虚拟环境均不提交 Git。
+这里的 57.8 毫秒是首次 CPU 环境中的一次真实推理观测值，不是重复测量的模型对比延迟；官方 COCO 权重也只用于验证系统链路，其 80 类结果不能填入项目的 7 类模型效果表。冒烟测试生成的上传图片与 SQLite 记录已清理，官方权重保留在本地 `backend/weights/yolov8n.pt` 供后续复验，权重与虚拟环境均不提交 Git。
 
-本次没有完成 GPU 版 PyTorch 的替换，也没有在 Colab 运行，因此不能把本地 GPU 训练或 Colab 写成已实测。Windows 若需本地训练，按上一节选择与驱动匹配的 CUDA wheel，重新运行 `scripts/verify_environment.py` 并确认输出“PyTorch CUDA 训练可用”。
+截至 2026-12-18，本机最终 `.venv` 已完成 GPU 版 PyTorch 替换，并实际完成上述 30 轮 RTX 4060 训练；`docs/data.md` 中“RTX 4060 CUDA 训练环境可用、D 已完成 30 轮关闭 Mosaic”的结论与本记录一致。由于 `requirements.txt` 在 Windows 的干净安装仍可能得到 CPU 版，其他成员本地训练时须按上一节安装匹配驱动的 CUDA wheel，并重新运行 `scripts/verify_environment.py` 确认输出“PyTorch CUDA 训练可用”。Colab 流程仍未由 D 在本机之外实测，不写成已验证。
 
 ## 5. 启动系统
 
