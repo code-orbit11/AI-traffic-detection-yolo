@@ -1,0 +1,180 @@
+{
+  "overall_full_checkpoints": [
+    {
+      "model": "YOLOv8n Mosaic On",
+      "split": "val",
+      "epochs": 50,
+      "best_epoch": 49,
+      "precision": 0.7216,
+      "recall": 0.6147,
+      "mAP50": 0.642,
+      "mAP50_95": 0.3894,
+      "note": "A baseline; full 50-epoch schedule"
+    },
+    {
+      "model": "YOLOv8n Mosaic Off",
+      "split": "val",
+      "epochs": 30,
+      "best_epoch": 27,
+      "precision": 0.7141861873387813,
+      "recall": 0.5816596116675691,
+      "mAP50": 0.6237981100674609,
+      "mAP50_95": 0.3770957950290669,
+      "note": "D ablation; best.pt re-evaluated"
+    },
+    {
+      "model": "YOLOv8n Mosaic On",
+      "split": "test",
+      "epochs": 50,
+      "best_epoch": 49,
+      "precision": 0.7605,
+      "recall": 0.5941,
+      "mAP50": 0.6426,
+      "mAP50_95": 0.3739,
+      "note": "A baseline; full 50-epoch schedule"
+    },
+    {
+      "model": "YOLOv8n Mosaic Off",
+      "split": "test",
+      "epochs": 30,
+      "best_epoch": 27,
+      "precision": 0.7025708000094139,
+      "recall": 0.5643456796988989,
+      "mAP50": 0.6063280598400468,
+      "mAP50_95": 0.3488084324717929,
+      "note": "D ablation; best.pt re-evaluated"
+    }
+  ],
+  "changes_full_checkpoints": {
+    "val": {
+      "precision": {
+        "mosaic_on": 0.7216,
+        "mosaic_off": 0.7141861873387813,
+        "difference_pp": -0.7413812661218766
+      },
+      "recall": {
+        "mosaic_on": 0.6147,
+        "mosaic_off": 0.5816596116675691,
+        "difference_pp": -3.3040388332430948
+      },
+      "mAP50": {
+        "mosaic_on": 0.642,
+        "mosaic_off": 0.6237981100674609,
+        "difference_pp": -1.8201889932539128
+      },
+      "mAP50_95": {
+        "mosaic_on": 0.3894,
+        "mosaic_off": 0.3770957950290669,
+        "difference_pp": -1.2304204970933097
+      }
+    },
+    "test": {
+      "precision": {
+        "mosaic_on": 0.7605,
+        "mosaic_off": 0.7025708000094139,
+        "difference_pp": -5.7929199990586095
+      },
+      "recall": {
+        "mosaic_on": 0.5941,
+        "mosaic_off": 0.5643456796988989,
+        "difference_pp": -2.9754320301101034
+      },
+      "mAP50": {
+        "mosaic_on": 0.6426,
+        "mosaic_off": 0.6063280598400468,
+        "difference_pp": -3.6271940159953164
+      },
+      "mAP50_95": {
+        "mosaic_on": 0.3739,
+        "mosaic_off": 0.3488084324717929,
+        "difference_pp": -2.5091567528207124
+      }
+    }
+  },
+  "same_budget_val": [
+    {
+      "model": "YOLOv8n Mosaic On",
+      "split": "val",
+      "epoch": 30,
+      "precision": 0.72994,
+      "recall": 0.58434,
+      "mAP50": 0.62857,
+      "mAP50_95": 0.37137,
+      "note": "epoch 30 validation metrics from A training log"
+    },
+    {
+      "model": "YOLOv8n Mosaic Off",
+      "split": "val",
+      "epoch": 30,
+      "precision": 0.73331,
+      "recall": 0.56982,
+      "mAP50": 0.6177,
+      "mAP50_95": 0.37207,
+      "note": "epoch 30 validation metrics from D training log"
+    }
+  ],
+  "per_class_test_recall": [
+    {
+      "class": "Motor Vehicle",
+      "mosaic_on_50ep_recall": 0.636,
+      "mosaic_off_30ep_recall": 0.644555,
+      "difference_pp": 0.8554999999999979,
+      "mosaic_on_50ep_mAP50": 0.696,
+      "mosaic_off_30ep_mAP50": 0.678678
+    },
+    {
+      "class": "Non_motorized Vehicle",
+      "mosaic_on_50ep_recall": 0.223,
+      "mosaic_off_30ep_recall": 0.245036,
+      "difference_pp": 2.2036,
+      "mosaic_on_50ep_mAP50": 0.305,
+      "mosaic_off_30ep_mAP50": 0.284461
+    },
+    {
+      "class": "Pedestrian",
+      "mosaic_on_50ep_recall": 0.278,
+      "mosaic_off_30ep_recall": 0.297585,
+      "difference_pp": 1.9584999999999964,
+      "mosaic_on_50ep_mAP50": 0.34,
+      "mosaic_off_30ep_mAP50": 0.325097
+    },
+    {
+      "class": "Traffic Light-Red Light",
+      "mosaic_on_50ep_recall": 0.809,
+      "mosaic_off_30ep_recall": 0.799827,
+      "difference_pp": -0.9173000000000098,
+      "mosaic_on_50ep_mAP50": 0.865,
+      "mosaic_off_30ep_mAP50": 0.836231
+    },
+    {
+      "class": "Traffic Light-Yellow Light",
+      "mosaic_on_50ep_recall": 0.65,
+      "mosaic_off_30ep_recall": 0.5,
+      "difference_pp": -15.000000000000002,
+      "mosaic_on_50ep_mAP50": 0.709,
+      "mosaic_off_30ep_mAP50": 0.632452
+    },
+    {
+      "class": "Traffic Light-Green Light",
+      "mosaic_on_50ep_recall": 0.904,
+      "mosaic_off_30ep_recall": 0.897628,
+      "difference_pp": -0.6372000000000044,
+      "mosaic_on_50ep_mAP50": 0.929,
+      "mosaic_off_30ep_mAP50": 0.897241
+    },
+    {
+      "class": "Traffic Light-Off",
+      "mosaic_on_50ep_recall": 0.658,
+      "mosaic_off_30ep_recall": 0.565789,
+      "difference_pp": -9.221100000000003,
+      "mosaic_on_50ep_mAP50": 0.654,
+      "mosaic_off_30ep_mAP50": 0.590137
+    }
+  ],
+  "same_budget_val_difference_pp": {
+    "precision": 0.3369999999999984,
+    "recall": -1.4519999999999977,
+    "mAP50": -1.0869999999999935,
+    "mAP50_95": 0.07000000000000339
+  }
+}
