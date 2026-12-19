@@ -9,9 +9,10 @@
 | [API 接口文档](api.md) | B | 已完成 |
 | [换 best.pt 回归记录（YOLOv8n）](regression-best-pt.md) | B | 已完成（2026-12-17） |
 | [换 YOLOv8s 权重回归记录](regression-yolov8s.md) | B | 已完成（2026-12-18） |
-| [环境配置文档](environment.md) | D | 已完成首版（Windows / macOS / Colab） |
-| [数据说明与探查方法](data.md) | D | 已完成（接入约定、统计口径、报告草稿） |
-| 数据探查自动报告 | D | 脚本已完成；待 A 提供真实 `dataset/` 后运行生成 `data-report.md` |
+| [环境配置文档](environment.md) | D | 已完成（Windows / macOS / Colab，含本机 CUDA 训练实测） |
+| [数据说明与探查方法](data.md) | D | 已按最终数据更新（含真实统计、质量发现与报告稿） |
+| [数据探查自动报告](data-report.md) | D | 已完成：12,802 张图片、395,786 个实例；含重复/泄漏核查 |
+| [前后端联调记录](integration-test.md) | E | 已完成 |
 | 操作手册与常见问题 | F / E | 待编写 |
 | AI 实验报告 | A | 待编写 |
 

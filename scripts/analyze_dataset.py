@@ -42,7 +42,7 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 SMALL_AREA_PX2 = 32**2  # COCO 口径：area < 32^2 为小目标
 MEDIUM_AREA_PX2 = 96**2  # 32^2 <= area < 96^2 为中目标
 EDGE_TOLERANCE = 1e-6
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SPLIT_COLORS = {"train": "#2563EB", "val": "#F59E0B", "test": "#10B981"}
 SIZE_COLORS = {"small": "#EF4444", "medium": "#3B82F6", "large": "#10B981"}
@@ -186,6 +186,7 @@ def _parse_label_file(
     """解析一份 YOLO 检测标注；格式不合法的行进入问题清单，不计入统计。"""
     boxes: list[Box] = []
     rel = f"labels/{split}/{key}.txt"
+    first_seen: dict[tuple[int, float, float, float, float], int] = {}
     try:
         lines = label_path.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeError) as exc:
@@ -311,6 +312,20 @@ def _parse_label_file(
         if image is not None and image.readable and image.width and image.height:
             area_px2 = width * image.width * height * image.height
             side_px = math.sqrt(area_px2)
+        box_key = (class_id, x_center, y_center, width, height)
+        if box_key in first_seen:
+            _add_issue(
+                issues,
+                "WARN",
+                "duplicate_label_box",
+                f"与第 {first_seen[box_key]} 行的类别和归一化坐标完全相同，属于重复标注框；"
+                "本报告保留原始统计，不修改冻结标注",
+                split=split,
+                file=rel,
+                line=line_no,
+            )
+        else:
+            first_seen[box_key] = line_no
         boxes.append(Box(split, key, class_id, area_px2, side_px))
     return boxes
 
@@ -625,6 +640,15 @@ def analyze_dataset(dataset_root: Path, data_yaml: Path) -> Analysis:
     invalid_label_lines = sum(1 for issue in issues if issue.category in invalid_label_categories)
     unreadable_count = sum(1 for issue in issues if issue.category == "unreadable_image")
     unsized_boxes = sum(1 for box in all_boxes if box.side_px is None)
+    duplicate_box_issues = [issue for issue in issues if issue.category == "duplicate_label_box"]
+    duplicate_box_groups = Counter((issue.split, issue.file) for issue in duplicate_box_issues)
+    duplicate_box_files = [
+        {"split": split, "file": file, "duplicate_boxes": count}
+        for (split, file), count in sorted(duplicate_box_groups.items())
+    ]
+    duplicate_box_by_split = {
+        split: sum(1 for issue in duplicate_box_issues if issue.split == split) for split in SPLITS
+    }
 
     fingerprint_source = "\n".join(
         f"{split}:{key}:{image_infos[(split, key)].sha256}"
@@ -684,6 +708,10 @@ def analyze_dataset(dataset_root: Path, data_yaml: Path) -> Analysis:
             "orphan_label_counts": orphan_label_counts,
             "unreadable_image_count": unreadable_count,
             "invalid_label_line_count": invalid_label_lines,
+            "duplicate_label_box_count": len(duplicate_box_issues),
+            "duplicate_label_box_file_count": len(duplicate_box_files),
+            "duplicate_label_box_files": duplicate_box_files,
+            "duplicate_label_box_by_split": duplicate_box_by_split,
             "valid_boxes_without_pixel_size": unsized_boxes,
             "issue_counts": [
                 {"level": level, "category": category, "count": count}
@@ -819,65 +847,80 @@ def plot_class_distribution(analysis: Analysis, output_path: Path, plt: Any) -> 
     total_instances = summary["total_instances"]
     long_tail = summary["long_tail"]
 
-    fig, ax = plt.subplots(figsize=(10.6, 6.2), dpi=200)
+    # 横向条形为较长的英文类别名留出空间；当类别数量差异悬殊时，
+    # 再在右下角空白处嵌入稀有类别放大图，避免小柱在主图中不可读。
+    max_total = max((row["total"] for row in rows), default=0)
+    positions = list(range(len(names)))
+    wrapped_names = [
+        str(name).replace("Traffic Light-", "Traffic Light-\n") if len(str(name)) > 20 else str(name)
+        for name in names
+    ]
+
+    fig, ax = plt.subplots(figsize=(11.6, 6.8), dpi=200)
     fig.patch.set_facecolor("#FFFFFF")
     ax.set_facecolor("#FFFFFF")
-    x_positions = list(range(len(names)))
-    bottoms = [0] * len(names)
 
-    for split in SPLITS:
-        values = [row[split] for row in rows]
-        bars = ax.bar(
-            x_positions,
-            values,
-            bottom=bottoms,
-            width=0.62,
-            color=SPLIT_COLORS[split],
-            edgecolor="#FFFFFF",
-            linewidth=1.0,
-            label=split,
-            zorder=3,
-        )
-        for bar, value, bottom in zip(bars, values, bottoms):
-            if value > 0:
-                ax.text(
-                    bar.get_x() + bar.get_width() / 2,
-                    bottom + value / 2,
-                    str(value),
-                    ha="center",
-                    va="center",
-                    color="#FFFFFF",
-                    fontsize=8.5,
-                    fontweight="bold",
-                    zorder=4,
-                )
-        bottoms = [bottom + value for bottom, value in zip(bottoms, values)]
+    def draw_stacked(
+        target: Any, target_rows: Sequence[dict[str, Any]], scale_max: int, label_threshold: float
+    ) -> None:
+        local_lefts = [0.0] * len(target_rows)
+        local_positions = list(range(len(target_rows)))
+        for split in SPLITS:
+            values = [row[split] for row in target_rows]
+            bars = target.barh(
+                local_positions,
+                values,
+                left=local_lefts,
+                height=0.62,
+                color=SPLIT_COLORS[split],
+                edgecolor="#FFFFFF",
+                linewidth=0.9,
+                label=split,
+                zorder=3,
+            )
+            for bar, value, left in zip(bars, values, local_lefts):
+                # 仅在色块足够宽时显示内部数字，极窄色块改由柱端合计表达。
+                if value > 0 and value / scale_max >= label_threshold:
+                    target.text(
+                        left + value / 2,
+                        bar.get_y() + bar.get_height() / 2,
+                        f"{value:,}",
+                        ha="center",
+                        va="center",
+                        color="#FFFFFF",
+                        fontsize=8.3,
+                        fontweight="bold",
+                        zorder=4,
+                    )
+            local_lefts = [left + value for left, value in zip(local_lefts, values)]
 
-    for x, total in zip(x_positions, bottoms):
+    draw_stacked(ax, rows, max_total, label_threshold=0.055)
+    for y, row in zip(positions, rows):
         ax.text(
-            x,
-            total + max(bottoms, default=0) * 0.015,
-            f"{total:,}",
-            ha="center",
-            va="bottom",
+            max(row["total"], 0) + max_total * 0.018,
+            y,
+            f"{row['total']:,}  ({_fmt_pct(row['share_pct'])})",
+            ha="left",
+            va="center",
             color="#111827",
-            fontsize=10,
+            fontsize=9,
             fontweight="bold",
         )
 
-    ax.set_xticks(x_positions, names)
-    ax.set_ylabel("标注实例数（个）", color="#374151", labelpad=10)
-    ax.set_xlabel("目标类别", color="#374151", labelpad=10)
-    ax.grid(axis="y", color="#E5E7EB", linewidth=0.8, zorder=0)
+    ax.set_yticks(positions, wrapped_names)
+    ax.invert_yaxis()
+    ax.set_xlim(0, max_total * 1.28 if max_total else 1)
+    ax.set_xlabel("标注实例数（个）", color="#374151", labelpad=10)
+    ax.set_ylabel("目标类别", color="#374151", labelpad=10)
+    ax.grid(axis="x", color="#E5E7EB", linewidth=0.8, zorder=0)
     ax.set_axisbelow(True)
-    ax.tick_params(colors="#374151", labelsize=10)
+    ax.tick_params(colors="#374151", labelsize=8.8)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.spines["left"].set_color("#D1D5DB")
     ax.spines["bottom"].set_color("#D1D5DB")
-    ax.yaxis.set_major_locator(plt.MaxNLocator(integer=True))
-    max_total = max(bottoms, default=0)
-    ax.set_ylim(0, max_total * 1.18 if max_total else 1)
+    ax.xaxis.set_major_locator(plt.MaxNLocator(nbins=7, integer=True))
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda value, _pos: f"{int(value):,}"))
 
     ax.set_title(
         f"{len(names)} 类交通目标实例分布",
@@ -892,9 +935,7 @@ def plot_class_distribution(analysis: Analysis, output_path: Path, plt: Any) -> 
         f"图片 {summary['total_images']:,} 张"
     )
     if long_tail["max_min_ratio"] is not None and long_tail["least_frequent_classes"]:
-        subtitle += (
-            f" · 最多/最少类实例比 {long_tail['max_min_ratio']:.2f}"
-        )
+        subtitle += f" · 最多/最少类实例比 {long_tail['max_min_ratio']:.2f}"
     ax.text(0, 1.025, subtitle, transform=ax.transAxes, ha="left", va="bottom", fontsize=10, color="#6B7280")
     legend = ax.legend(
         title="数据子集",
@@ -908,10 +949,42 @@ def plot_class_distribution(analysis: Analysis, output_path: Path, plt: Any) -> 
         columnspacing=1.2,
     )
     legend.get_title().set_color("#374151")
+
+    rare_rows = [row for row in rows if 0 < row["total"] < max_total * 0.10]
+    if len(rare_rows) >= 2:
+        inset = ax.inset_axes([0.52, 0.12, 0.45, 0.38], zorder=6)
+        inset.set_facecolor("#F9FAFB")
+        for spine in inset.spines.values():
+            spine.set_color("#CBD5E1")
+            spine.set_linewidth(0.8)
+        rare_max = max(row["total"] for row in rare_rows)
+        draw_stacked(inset, rare_rows, rare_max, label_threshold=0.085)
+        for y, row in enumerate(rare_rows):
+            inset.text(
+                row["total"] + rare_max * 0.025,
+                y,
+                f"{row['total']:,}",
+                ha="left",
+                va="center",
+                color="#111827",
+                fontsize=7.8,
+                fontweight="bold",
+            )
+        inset.set_yticks(list(range(len(rare_rows))), [row["class_name"].replace("Traffic Light-", "") for row in rare_rows])
+        inset.invert_yaxis()
+        inset.set_xlim(0, rare_max * 1.20)
+        inset.tick_params(axis="y", labelsize=7.7, colors="#374151", length=0, pad=4)
+        inset.tick_params(axis="x", labelsize=7, colors="#6B7280")
+        inset.grid(axis="x", color="#E5E7EB", linewidth=0.65, zorder=0)
+        inset.set_axisbelow(True)
+        inset.xaxis.set_major_locator(plt.MaxNLocator(nbins=4, integer=True))
+        inset.xaxis.set_major_formatter(plt.FuncFormatter(lambda value, _pos: f"{int(value):,}"))
+        inset.set_title("稀有类别局部放大（各自线性刻度）", loc="left", fontsize=8.8, color="#374151", pad=6)
+
     fig.text(
         0.012,
         0.012,
-        "统计口径：有效标注框实例数；柱顶为三类合计。数据源：data.yaml 与 YOLO 标注。",
+        "统计口径：有效标注框实例数；条端为三类合计及占全部实例比例。数据源：data.yaml 与 YOLO 标注。",
         fontsize=8.5,
         color="#6B7280",
     )
@@ -1129,8 +1202,9 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
             "",
             f"## {len(names)} 类实例分布与长尾",
             "",
-            f"类别柱状图见 [class_distribution.png]({figure_prefix}/class_distribution.png)，"
-            "图中每根柱子按 train/val/test 堆叠，柱顶是三类合计。",
+            f"类别分布图见 [class_distribution.png]({figure_prefix}/class_distribution.png)，"
+            "图中每根横向条形按 train/val/test 堆叠，条端标注三类合计与占比；"
+            "当类别数量差异悬殊时，右下角嵌图单独放大稀有类别。",
             "",
         ]
     )
@@ -1246,11 +1320,20 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
         ["不可读或损坏图片", _fmt_int(validation["unreadable_image_count"]), "张；对应标注不纳入有效统计"],
         ["孤立标注文件（无图片）", _fmt_int(sum(validation["orphan_label_counts"].values())), "个；其标注不纳入统计"],
         ["格式或边界不合法的标注行", _fmt_int(validation["invalid_label_line_count"]), "行；明细见 validation_issues.csv"],
+        [
+            "标注文件内重复标注框",
+            _fmt_int(validation["duplicate_label_box_count"]),
+            "个；同一 TXT 内类别和归一化坐标完全相同，原文件未修改",
+        ],
     ]
     lines.extend(_md_table(["检查项", "数量", "说明"], check_rows))
     lines.append("")
     if validation["cross_split_image_hash_duplicates"]:
-        lines.append("**结论：发现跨子集内容重复，当前划分未通过无泄漏检查。** A 应在训练前剔除重复样本并重新划分，随后重跑本脚本。")
+        lines.append(
+            "**结论：发现跨子集内容重复，当前划分未通过无泄漏检查。** "
+            "本报告按冻结数据如实记录，不修改原始图片、标注或划分；若后续数据版本允许治理，"
+            "应由数据责任方评估去重或重新分组后重跑本脚本。"
+        )
         lines.append("")
         lines.append("跨子集内容重复示例（最多列前 10 组）：")
         lines.append("")
@@ -1269,6 +1352,22 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
                 "",
                 "存在同名但内容不同的图片。它们不构成本脚本定义的内容重复，但应确认不是不同版本的同一样本；"
                 "完整清单见 analysis_summary.json。",
+            ]
+        )
+    duplicate_box_count = validation["duplicate_label_box_count"]
+    if duplicate_box_count:
+        by_split = validation["duplicate_label_box_by_split"]
+        lines.extend(
+            [
+                "",
+                f"此外，冻结标注中发现 **{duplicate_box_count} 个重复标注框**，涉及 "
+                f"**{validation['duplicate_label_box_file_count']} 份 TXT**"
+                f"（train {by_split['train']} 个、val {by_split['val']} 个、test {by_split['test']} 个）。"
+                "重复框指同一标注文件中类别与归一化坐标数值完全相同的重复行；脚本只记录 WARN，"
+                "不修改原始 TXT，本报告的有效实例与类别分布仍按原始有效行统计。"
+                "本项目使用的 Ultralytics 8.4.240 在建立训练/评估缓存时会去除这些重复框，"
+                f"因此其实际参与建模的框数比原始有效实例少 {duplicate_box_count} 个；"
+                "详细文件与行号见 validation_issues.csv 和 analysis_summary.json。",
             ]
         )
 
@@ -1300,7 +1399,7 @@ def render_markdown_report(analysis: Analysis, figure_prefix: str = "figures/dat
             ]
         )
     lines.extend(
-        _md_table(["类别", "该子集合计实例", "train 占比", "val 占比", "test 占比", "最大绝对偏差（百分点）"], prop_rows)
+        _md_table(["类别", "该类合计实例", "train 占比", "val 占比", "test 占比", "最大绝对偏差（百分点）"], prop_rows)
     )
     deviations = [
         item["max_abs_deviation_pp"]

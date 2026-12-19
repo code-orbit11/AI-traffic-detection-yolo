@@ -43,7 +43,7 @@ AI-traffic-detection-yolo/
 
 ## 数据集
 
-> 截至 2026-12-16，真实数据集仍待 A 提供，仓库不预填来源、类别数量或划分结果。数据接入约定、校验规则与报告口径见 [docs/data.md](docs/data.md)；拿到数据后运行 `python scripts/analyze_dataset.py --dataset dataset --strict`，自动生成真实统计报告与图表。
+> 2026-12-17 已收到 A 交付的最终数据集并在本地完成核验：12,802 张图片、395,786 个实例、7 类。原始数据与权重不入库；真实统计、图表与质量核查见 [docs/data-report.md](docs/data-report.md)，接入约定与报告稿见 [docs/data.md](docs/data.md)。最终包仍存在少量重复图片/标注问题，已在报告中如实列出，未擅自修改原始数据。
 
 预期采用 7 类 YOLO 格式交通场景数据集：
 
@@ -122,7 +122,8 @@ python app.py
 - [文档索引](docs/README.md)
 - [API 接口文档](docs/api.md)（B 已完成）
 - [环境配置文档](docs/environment.md)（D 已完成首版，含 Windows、macOS 与 Colab）
-- [数据说明与探查方法](docs/data.md)（D 已完成工具、口径与报告草稿，真实统计待数据）
+- [数据说明与探查方法](docs/data.md)（D 已按最终数据更新）
+- [真实数据探查报告](docs/data-report.md)（D 已完成统计、图表与划分核验）
 - 需求分析与系统设计：待补充
 - 操作手册：待补充
 

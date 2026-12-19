@@ -1,0 +1,11 @@
+level,category,split,file,line,message
+WARN,duplicate_image_within_split,test,"images/test/9999950_00000_d_0000079.jpg, images/test/9999950_00000_d_10000080.jpg",,test 内存在内容完全相同的重复图片 2 张
+ERROR,split_overlap_image_hash,,"images/train/0000022_00000_d_0000004.jpg, images/val/0000023_00000_d_0000008.jpg",,"发现内容完全相同（SHA-256 一致）的图片跨子集出现：train, val"
+WARN,duplicate_image_within_split,val,"images/val/0000239_06450_d_0000017.jpg, images/val/0000239_06950_d_0000018.jpg",,val 内存在内容完全相同的重复图片 2 张
+WARN,duplicate_label_box,train,labels/train/0000137_02220_d_0000163.txt,433,与第 414 行的类别和归一化坐标完全相同，属于重复标注框；本报告保留原始统计，不修改冻结标注
+WARN,duplicate_label_box,train,labels/train/9999945_00000_d_0000114.txt,73,与第 72 行的类别和归一化坐标完全相同，属于重复标注框；本报告保留原始统计，不修改冻结标注
+WARN,duplicate_label_box,train,labels/train/9999981_00000_d_0000047.txt,19,与第 18 行的类别和归一化坐标完全相同，属于重复标注框；本报告保留原始统计，不修改冻结标注
+WARN,duplicate_label_box,train,labels/train/9999987_00000_d_0000049.txt,97,与第 92 行的类别和归一化坐标完全相同，属于重复标注框；本报告保留原始统计，不修改冻结标注
+WARN,duplicate_label_box,train,labels/train/9999998_00077_d_0000062.txt,37,与第 36 行的类别和归一化坐标完全相同，属于重复标注框；本报告保留原始统计，不修改冻结标注
+WARN,duplicate_label_box,val,labels/val/9999972_00000_d_0000158.txt,7,与第 6 行的类别和归一化坐标完全相同，属于重复标注框；本报告保留原始统计，不修改冻结标注
+WARN,duplicate_label_box,test,labels/test/0000140_00118_d_0000002.txt,102,与第 28 行的类别和归一化坐标完全相同，属于重复标注框；本报告保留原始统计，不修改冻结标注
