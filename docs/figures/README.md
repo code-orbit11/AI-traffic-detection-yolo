@@ -38,6 +38,8 @@
 
 `mosaic_ablation.md` 和实验记录明确说明：两组软件版本、硬件、训练轮数不同，且只有单次随机种子，不能作严格因果结论；原始标签未保留 VisDrone 遮挡等级，非机动车/行人与交通灯只作为小目标相关的代理类别。
 
+仓库内说明副本为适配路径和避免口径冲突做了最小文字修订：清除 `mosaic_ablation.md` 的行尾空格；将两处不存在的 `dataset_quality_findings.md` 相对链接改到 D 的正式报告 `../../data-report.md` 与校验明细 `../dataset/validation_issues.csv`；把 Mosaic 结论统一为“训练轮数是重要混杂因素，不能将完整差距全部归因于 Mosaic”。图片、CSV、JSON、指标与 A 原始冻结包均未改动。
+
 ## errors
 
 从最终实验包的 `AI_results_A/yolov8n_baseline/` 归档：

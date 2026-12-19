@@ -12,7 +12,7 @@
 | [数据探查自动报告](data-report.md) | D | 已完成：12,802 张图片、395,786 个实例；含重复/泄漏核查 |
 | [前后端联调记录](integration-test.md) | E | 已完成 |
 | [报告图表素材索引](figures/README.md) | D / A | 已归档训练、实验和错误分析素材（不含权重） |
-| [A 最终实验包口径核查](experiment-assets-audit.md) | D | 已核对最终包；两项措辞建议待 A/F 同步 |
+| [A 最终实验包口径核查](experiment-assets-audit.md) | D | 已核对；归档副本措辞已修订，一项措辞建议待 A/F 同步 |
 | 操作手册与常见问题 | F / E | 待编写 |
 | AI 实验报告 | A | 待编写 |
 
