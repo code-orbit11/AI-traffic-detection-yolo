@@ -1,0 +1,13 @@
+﻿true_class,predicted_class,count
+Non_motorized Vehicle,Pedestrian,241
+Non_motorized Vehicle,Motor Vehicle,205
+Pedestrian,Non_motorized Vehicle,120
+Motor Vehicle,Non_motorized Vehicle,42
+Pedestrian,Motor Vehicle,39
+Motor Vehicle,Pedestrian,5
+Traffic Light-Off,Traffic Light-Red Light,5
+Traffic Light-Yellow Light,Traffic Light-Red Light,3
+Traffic Light-Off,Traffic Light-Green Light,3
+Traffic Light-Green Light,Traffic Light-Off,2
+Traffic Light-Red Light,Traffic Light-Green Light,1
+Traffic Light-Red Light,Traffic Light-Off,1

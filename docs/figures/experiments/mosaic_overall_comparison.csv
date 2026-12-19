@@ -1,0 +1,5 @@
+﻿model,split,epochs,best_epoch,precision,recall,mAP50,mAP50_95,note
+YOLOv8n Mosaic On,val,50,49,0.7216,0.6147,0.642,0.3894,A baseline; full 50-epoch schedule
+YOLOv8n Mosaic Off,val,30,27,0.7141861873387813,0.5816596116675691,0.6237981100674609,0.3770957950290669,D ablation; best.pt re-evaluated
+YOLOv8n Mosaic On,test,50,49,0.7605,0.5941,0.6426,0.3739,A baseline; full 50-epoch schedule
+YOLOv8n Mosaic Off,test,30,27,0.7025708000094139,0.5643456796988989,0.6063280598400468,0.3488084324717929,D ablation; best.pt re-evaluated

@@ -1,0 +1,100 @@
+{
+  "protocol": {
+    "conf": 0.25,
+    "iou": 0.7,
+    "match_iou": 0.5,
+    "small_area_threshold": 0.001
+  },
+  "note": "Visual error-analysis protocol differs from Ultralytics mAP validation protocol; counts are used for qualitative error analysis.",
+  "totals": {
+    "gt_objects": 59382,
+    "predictions": 46397,
+    "correct_same_class_matches": 30704,
+    "confusion_pairs": [
+      {
+        "true": "Non_motorized Vehicle",
+        "pred": "Pedestrian",
+        "count": 241
+      },
+      {
+        "true": "Non_motorized Vehicle",
+        "pred": "Motor Vehicle",
+        "count": 205
+      },
+      {
+        "true": "Pedestrian",
+        "pred": "Non_motorized Vehicle",
+        "count": 120
+      },
+      {
+        "true": "Motor Vehicle",
+        "pred": "Non_motorized Vehicle",
+        "count": 42
+      },
+      {
+        "true": "Pedestrian",
+        "pred": "Motor Vehicle",
+        "count": 39
+      },
+      {
+        "true": "Motor Vehicle",
+        "pred": "Pedestrian",
+        "count": 5
+      },
+      {
+        "true": "Traffic Light-Off",
+        "pred": "Traffic Light-Red Light",
+        "count": 5
+      },
+      {
+        "true": "Traffic Light-Yellow Light",
+        "pred": "Traffic Light-Red Light",
+        "count": 3
+      },
+      {
+        "true": "Traffic Light-Off",
+        "pred": "Traffic Light-Green Light",
+        "count": 3
+      },
+      {
+        "true": "Traffic Light-Green Light",
+        "pred": "Traffic Light-Off",
+        "count": 2
+      },
+      {
+        "true": "Traffic Light-Red Light",
+        "pred": "Traffic Light-Green Light",
+        "count": 1
+      },
+      {
+        "true": "Traffic Light-Red Light",
+        "pred": "Traffic Light-Off",
+        "count": 1
+      }
+    ],
+    "false_negatives": {
+      "Pedestrian": 11979,
+      "Motor Vehicle": 10103,
+      "Non_motorized Vehicle": 5649,
+      "Traffic Light-Red Light": 193,
+      "Traffic Light-Green Light": 60,
+      "Traffic Light-Off": 18,
+      "Traffic Light-Yellow Light": 9
+    },
+    "false_positives": {
+      "Motor Vehicle": 8596,
+      "Pedestrian": 4206,
+      "Non_motorized Vehicle": 1739,
+      "Traffic Light-Red Light": 250,
+      "Traffic Light-Green Light": 181,
+      "Traffic Light-Off": 48,
+      "Traffic Light-Yellow Light": 6
+    }
+  },
+  "official_test_metrics": {
+    "precision": 0.7605,
+    "recall": 0.5941,
+    "mAP50": 0.6426,
+    "mAP50_95": 0.3739
+  }
+}
