@@ -65,6 +65,109 @@ Content-Type: multipart/form-data
 
 ---
 
+## 1.1 视频抽帧检测接口
+
+```
+POST /api/detect_video
+Content-Type: multipart/form-data
+```
+
+不逐帧检测：按固定间隔抽帧（默认每秒 1 帧、单次最多 30 帧），每张抽帧图复用同一个已加载的模型推理一次。
+1 分钟 25FPS 的视频有 1500 帧，逐帧检测在 CPU 上要十几分钟，历史记录也会被上千条结果撑爆，所以做成抽样。
+
+| 表单字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `video` | file | 是 | `.mp4/.avi/.mov/.mkv/.webm/.m4v/.mpg/.mpeg`，默认 ≤ 200MB。字段名写 `file` 也兼容 |
+| `sample_fps` | float | 否 | 每秒抽几帧，默认 1，上限 5。0.5 表示每 2 秒 1 帧 |
+| `max_frames` | int | 否 | 最多检测多少帧，默认 30，上限 120 |
+| `start_time` | float | 否 | 只处理该秒之后的部分 |
+| `end_time` | float | 否 | 只处理该秒之前的部分 |
+
+参数既可以放在 form 里，也可以挂在 query 上。视频时长默认不能超过 600 秒（`VIDEO_MAX_DURATION`）。
+
+**成功响应 200**（省略了中间帧，`frames` 里每帧结构一致）
+
+```json
+{
+  "success": true,
+  "record_id": 3,
+  "created_at": "2026-12-23 20:10:56",
+  "video": {
+    "name": "20261223_201056_6d8fbbf1.mp4",
+    "url": "/media/videos/20261223_201056_6d8fbbf1.mp4",
+    "bytes": 784844,
+    "width": 1280,
+    "height": 720,
+    "fps": 10.0,
+    "frame_count": 40,
+    "duration": 4.0,
+    "sample_fps": 1.0,
+    "frame_step": 10,
+    "start_time": 0.0,
+    "end_time": null
+  },
+  "frames": [
+    {
+      "index": 0,
+      "frame_index": 0,
+      "timestamp": 0.0,
+      "time_label": "00:00",
+      "image_url": "/media/frames/20261223_201056_6d8fbbf1/frame_0001.jpg",
+      "width": 1280,
+      "height": 720,
+      "detections": [
+        { "class_id": 0, "class_name": "Motor Vehicle", "confidence": 0.9021, "bbox": [318, 402, 486, 512] }
+      ],
+      "summary": { "total": 41, "counts": { "Motor Vehicle": 33 }, "avg_confidence": { "Motor Vehicle": 0.627 } },
+      "inference_ms": 195.7
+    }
+  ],
+  "summary": {
+    "total_sampled_frames": 4,
+    "frames_with_targets": 4,
+    "frames_without_targets": 0,
+    "max_objects_per_frame": 49,
+    "avg_objects_per_frame": 45.25,
+    "total_detections": 181,
+    "counts": { "Motor Vehicle": 134, "Non_motorized Vehicle": 19, "Pedestrian": 28 },
+    "covered_until": 3.0,
+    "sample_fps": 1.0,
+    "frame_step": 10,
+    "truncated": false
+  },
+  "model": "best.pt",
+  "inference_ms": 568.1,
+  "elapsed_ms": 726.4
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `video.url` | string | 原视频访问路径 `/media/videos/<文件名>`，前端可以边看视频边对时间 |
+| `video.frame_step` | int | 每多少原始帧取 1 张（10 FPS、每秒 1 帧 → 10） |
+| `video.duration` | float \| null | 时长（秒）。部分 WebM 读不到帧数时为 `null` |
+| `frames[].timestamp` | float | 该帧在原视频里的秒数，前端时间轴和视频 seek 都用它 |
+| `frames[].time_label` | string | 给人看的 `mm:ss` |
+| `frames[].image_url` | string | 抽帧图 `/media/frames/<视频名>/frame_0001.jpg`，已落盘，可直接当缩略图 |
+| `frames[].detections` | array | 与 `/api/detect` 完全相同的结构，坐标是**原视频像素坐标** |
+| `summary.total_detections` | int | 全片累计目标数（各帧相加，不是去重后的车辆数） |
+| `summary.truncated` | bool | 达到 `max_frames` 但视频还没取完时为 `true`，`covered_until` 是实际覆盖到的时间 |
+
+配套的历史接口（列表不返回逐帧明细，避免响应过大）：
+
+```
+GET    /api/video/history?limit=5      → { success, limit, total_records, items:[{id, video_name, video_url, cover, width, height, duration, fps, frame_count, sampled_frames, summary, inference_ms, elapsed_ms, model, created_at}] }
+GET    /api/videos/3                   → { success, item:{ ...同上, frames:[...] } }
+DELETE /api/videos/3                   → { success, deleted: 3 }
+```
+
+`cover` 是第一张抽帧图的地址，可以直接当历史列表的缩略图。
+`/api/health` 里新增 `video` 字段（`sample_fps` / `max_frames` / `frame_limit` / `max_duration_s` / `ext`），前端据此显示可用参数。
+
+> 抽帧图落在 `backend/uploads/frames/<视频名>/`，原视频落在 `backend/uploads/videos/`；两者都可以用 `FRAME_DIR` / `VIDEO_DIR` 环境变量改到别处，路由 `/media/frames/...`、`/media/videos/...` 会跟着走。
+
+---
+
 ## 2. 历史记录接口
 
 ```
@@ -129,6 +232,16 @@ GET /api/health
     "error": ""
   },
   "history_count": 12,
+  "video_count": 3,
+  "video": {
+    "supported": true,
+    "max_mb": 200,
+    "sample_fps": 1.0,
+    "max_frames": 30,
+    "frame_limit": 120,
+    "max_duration_s": 600.0,
+    "ext": [".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v", ".mpg", ".mpeg"]
+  },
   "uptime_s": 128.4,
   "server_time": "2026-12-15 19:49:08"
 }
@@ -164,8 +277,17 @@ GET /api/health
 | 400 | 文件为空 | 上传的文件是空的 |
 | 400 | 字节不是图片 / 已损坏 | 这张图片无法解析，可能已损坏或不是真正的图片文件 |
 | 400 | `limit` 不是整数或小于 1 | limit 必须是整数，收到的是 'abc' |
+| 400 | 视频没带 `video` 字段 | 缺少视频字段：请用 multipart/form-data 上传，字段名 video |
+| 400 | 视频扩展名不支持 | 视频格式不支持（.gif），请上传 MP4 / AVI / MOV / MKV / WEBM … |
+| 400 | 视频解不出帧 / 不是真视频 | 视频无法解码，请确认格式（MP4 / AVI / MOV / MKV / WebM） |
+| 400 | 视频超过 600 秒 | 视频时长 750.0s 超过限制 600s，请先截取一段再上传 |
+| 400 | `start_time` 超出视频长度 | 开始时间 90.0s 超出了视频时长 30.0s |
+| 400 | `end_time` ≤ `start_time` | 结束时间必须大于开始时间 |
+| 400 | 一帧都没抽到（空文件/损坏） | 没有抽到任何帧，视频可能已损坏或是空文件 |
+| 400 | `sample_fps` / `max_frames` 越界 | sample_fps 必须在 0–5.0 之间 / max_frames 必须在 1–120 之间 |
 | 404 | 记录不存在 / 接口路径不存在 | 记录 #99 不存在 |
-| 413 | 文件超过 10MB | 图片超过 10MB 限制，请压缩后再上传 |
+| 413 | 图片超过 10MB | 图片超过 10MB 限制，请压缩后再上传 |
+| 413 | 视频超过 200MB | 视频超过 200MB 限制，请先压缩或截取片段 |
 | 500 | 推理或服务内部异常 | 推理失败：RuntimeError: ...（详细堆栈在后端控制台） |
 | 503 | 模型不可用（`/api/detect` 与 `/api/health` 都会返回这个） | 模型未加载成功：FileNotFoundError: ... |
 
@@ -190,6 +312,16 @@ Windows PowerShell 里 `curl` 是 `Invoke-WebRequest` 的别名，要显式写 `
 
 ```powershell
 curl.exe -X POST http://127.0.0.1:5000/api/detect -F "image=@D:\pics\test.jpg"
+```
+
+视频抽帧（Windows 下 `curl.exe` 传文件用 `@`，路径带空格要加引号）：
+
+```powershell
+# 默认每秒 1 帧、最多 30 帧
+curl.exe -X POST http://127.0.0.1:5000/api/detect_video -F "video=@D:\videos\crossing.mp4"
+
+# 每秒 2 帧、最多 20 帧、只看前 15 秒
+curl.exe -X POST "http://127.0.0.1:5000/api/detect_video?sample_fps=2&max_frames=20&end_time=15" -F "video=@D:\videos\crossing.mp4"
 ```
 
 更省事的是仓库自带的免依赖自检脚本（检查结构、字段类型、历史记录完整性、错误分支）：

@@ -128,6 +128,20 @@ class YoloDetector:
         image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
         if image is None:
             raise ImageDecodeError("图片解码失败")
+        return self.predict_array(image)
+
+    def predict_array(self, image, meta: Dict[str, Any] | None = None) -> Dict[str, Any]:
+        """
+        入参：BGR ndarray（cv2.imdecode / VideoCapture.read 的返回值都可直接传）。
+        视频抽帧检测走这个入口，抽出来的帧不用再编码成 JPEG 又解码一遍。
+
+        meta 用于回传帧的额外信息（如视频帧序号、时间戳），会原样带在返回值里。
+        """
+        if not self.loaded:
+            raise DetectorNotReady(self.load_error or "模型未加载")
+        if image is None or getattr(image, "size", 0) == 0:
+            raise ImageDecodeError("图片解码失败")
+
         height, width = image.shape[:2]
 
         started = time.perf_counter()
@@ -145,12 +159,15 @@ class YoloDetector:
 
         detections = self._serialize(results[0], width, height)
         detections.sort(key=lambda d: d["confidence"], reverse=True)
-        return {
+        payload = {
             "detections": detections,
             "inference_ms": inference_ms,
             "image": {"width": width, "height": height},
             "model": self.config.model_display_name,
         }
+        if meta:
+            payload["meta"] = meta
+        return payload
 
     def _serialize(self, result, width: int, height: int) -> List[Dict[str, Any]]:
         """把 ultralytics 的 Results 拍平成纯 Python 结构，坐标转回原图像素并裁剪到图内。"""

@@ -94,6 +94,8 @@ class ApiTestCase(unittest.TestCase):
         self.client = self.app.test_client()
 
     def tearDown(self):
+        # RecordStore 复用一条常驻连接，不关的话 Windows 上临时目录删不掉
+        self.app.extensions["record_store"].close()
         self.tmp.cleanup()
 
     # ------------------------------------------------------------ 工具
@@ -190,7 +192,7 @@ class ApiTestCase(unittest.TestCase):
 
     def test_empty_detection_stays_empty_list(self):
         """没检出目标时 detections 必须是 []（不能是 null 或缺字段），历史和检测接口都一样。"""
-        client = create_app(self.cfg, detector=StubDetector(detections=[])).test_client()
+        client = create_app(self.cfg, detector=StubDetector(detections=[]), store=self.app.extensions["record_store"]).test_client()
         resp = client.post(
             "/api/detect",
             data={"image": (io.BytesIO(PNG_HEADER + b"x"), "blank.png")},
@@ -264,7 +266,7 @@ class ApiTestCase(unittest.TestCase):
     # ------------------------------------------------------------ 模型异常
     def test_detect_returns_503_when_model_missing(self):
         broken = StubDetector(loaded=False)
-        app = create_app(self.cfg, detector=broken)
+        app = create_app(self.cfg, detector=broken, store=self.app.extensions["record_store"])
         client = app.test_client()
         resp = client.post(
             "/api/detect",
@@ -277,7 +279,7 @@ class ApiTestCase(unittest.TestCase):
     def test_health_returns_503_when_model_missing(self):
         """模型不可用时 health 必须给 503，否则只看状态码的前端会显示"接口已连接"。"""
         broken = StubDetector(loaded=False)
-        client = create_app(self.cfg, detector=broken).test_client()
+        client = create_app(self.cfg, detector=broken, store=self.app.extensions["record_store"]).test_client()
         resp = client.get("/api/health")
         self.assertEqual(resp.status_code, 503)
         body = resp.get_json()
@@ -333,20 +335,24 @@ class DetectorDegradeTestCase(unittest.TestCase):
             cfg.db_path = Path(tmp) / "instance" / "t.db"
             cfg.serve_frontend = False
             cfg.warmup = False
-            client = create_app(cfg, detector=det).test_client()
+            app = create_app(cfg, detector=det)
+            client = app.test_client()
+            try:
+                health = client.get("/api/health")
+                self.assertEqual(health.status_code, 503)
+                self.assertEqual(health.get_json()["status"], "degraded")
+                self.assertIn("warmup", health.get_json()["model"]["error"])
 
-            health = client.get("/api/health")
-            self.assertEqual(health.status_code, 503)
-            self.assertEqual(health.get_json()["status"], "degraded")
-            self.assertIn("warmup", health.get_json()["model"]["error"])
-
-            resp = client.post(
-                "/api/detect",
-                data={"image": (io.BytesIO(PNG_HEADER + b"x"), "a.png")},
-                content_type="multipart/form-data",
-            )
-            self.assertEqual(resp.status_code, 503)
-            self.assertIn("模型未加载", resp.get_json()["message"])
+                resp = client.post(
+                    "/api/detect",
+                    data={"image": (io.BytesIO(PNG_HEADER + b"x"), "a.png")},
+                    content_type="multipart/form-data",
+                )
+                self.assertEqual(resp.status_code, 503)
+                self.assertIn("模型未加载", resp.get_json()["message"])
+            finally:
+                # 常驻连接不关，Windows 上这个临时目录删不掉
+                app.extensions["record_store"].close()
 
 
 class SevenClassContractTestCase(unittest.TestCase):
@@ -391,12 +397,14 @@ class SevenClassContractTestCase(unittest.TestCase):
         self.cfg.db_path = tmp_path / "instance" / "test.db"
         self.cfg.serve_frontend = False
         self.cfg.warmup = False
-        self.client = create_app(
+        self.app = create_app(
             self.cfg,
             detector=StubDetector(detections=self._detections(), names=dict(self.NAMES)),
-        ).test_client()
+        )
+        self.client = self.app.test_client()
 
     def tearDown(self):
+        self.app.extensions["record_store"].close()
         self.tmp.cleanup()
 
     def test_health_lists_expected_seven_classes(self):
