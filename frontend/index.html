@@ -33,7 +33,8 @@
         <button id="modeImage" class="modebar__btn is-active" type="button" role="tab"
                 aria-selected="true" aria-controls="imagePane">图片检测</button>
         <button id="modeVideo" class="modebar__btn" type="button" role="tab"
-                aria-selected="false" aria-controls="videoPane">视频抽帧检测</button>
+                aria-selected="false" aria-controls="videoPane" disabled
+                title="正在检查后端视频能力…">视频抽帧检测</button>
         <span id="modeHint" class="modebar__hint">单张图片：上传即出结果，按帧统计</span>
       </div>
 
@@ -46,7 +47,14 @@
         </div>
         <div id="videoToolbar" class="toolbar" hidden>
           <button id="btnVideoUpload" class="btn btn--ghost" type="button">重新上传</button>
+          <button id="btnVideoCancel" class="btn btn--danger" type="button" hidden>取消检测</button>
           <button id="btnVideoExport" class="btn btn--ghost" type="button" disabled>导出当前帧</button>
+          <select id="videoExportFormat" class="toolbar__select" aria-label="导出数据格式" disabled>
+            <option value="csv-detections">检测结果 CSV</option>
+            <option value="csv-frame-stats">逐帧统计 CSV</option>
+            <option value="json">JSON 分析报告</option>
+          </select>
+          <button id="btnVideoExportData" class="btn btn--ghost" type="button" disabled>导出数据</button>
           <button id="btnVideoReset" class="btn btn--ghost" type="button" disabled>清空</button>
         </div>
       </div>
@@ -90,6 +98,10 @@
 
       <!-- ============ 视频抽帧 ============ -->
       <div id="videoPane" hidden>
+        <div class="video-statusbar" aria-live="polite">
+          <span class="video-statusbar__label">视频检测状态</span>
+          <strong id="videoStatus" class="video-status is-idle">未上传视频</strong>
+        </div>
         <div id="videoDropZone" class="dropzone" tabindex="0" role="button"
              aria-label="上传视频：点击选择或拖拽视频文件到此处">
           <div class="dropzone__icon" aria-hidden="true">
@@ -101,13 +113,14 @@
             </svg>
           </div>
           <p class="dropzone__title">把交通场景视频拖到这里</p>
-          <p class="dropzone__sub">按固定间隔抽帧逐张检测 &nbsp;·&nbsp; 支持 MP4、AVI、MOV、MKV、WebM，单个 ≤ 200MB</p>
+          <p id="videoDropHint" class="dropzone__sub">按固定间隔抽帧逐张检测 &nbsp;·&nbsp; 支持 MP4、AVI、MOV、MKV、WebM、M4V、MPG、MPEG，单个 ≤ 200MB</p>
           <div class="dropzone__actions">
             <button id="btnVideoChoose" class="btn btn--primary" type="button">选择视频</button>
           </div>
         </div>
 
         <div id="videoResult" class="video-result" hidden>
+          <div id="videoMetrics" class="metrics-grid" hidden></div>
           <div class="video-grid">
             <div class="video-stage-wrap">
               <div id="videoStage" class="stage">
@@ -137,16 +150,17 @@
 
           <div class="chart-box">
             <div class="chart-head">
-              <h3>各类目标数量随时间变化</h3>
+              <h3>各类目标数量随时间变化 <span id="chartPeak" class="chart-peak"></span></h3>
               <div id="chartLegend" class="chart-legend"></div>
             </div>
-            <div id="chart" class="chart"></div>
+            <div id="chart" class="chart" tabindex="0" aria-label="各类目标数量随时间变化折线图，可用左右方向键切换抽帧"></div>
+            <div id="chartTooltip" class="chart-tooltip" hidden></div>
           </div>
         </div>
       </div>
 
       <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" hidden />
-      <input id="videoInput" type="file" accept="video/mp4,video/x-msvideo,video/quicktime,video/webm,.mkv" hidden />
+      <input id="videoInput" type="file" accept="video/mp4,video/x-msvideo,video/quicktime,video/webm,video/x-matroska,video/x-m4v,video/mpeg,.mp4,.avi,.mov,.mkv,.webm,.m4v,.mpg,.mpeg" hidden />
     </section>
 
     <!-- ============ 右：统计 + 历史 ============ -->
@@ -203,7 +217,10 @@
         <div class="recent-videos">
           <div class="recent-videos__head">
             <h3>最近视频检测</h3>
-            <button id="btnVideoHistory" class="btn btn--ghost btn--sm" type="button">刷新</button>
+            <div class="history__actions">
+              <button id="btnClearVideoHistory" class="btn btn--ghost btn--sm" type="button" disabled>清空全部</button>
+              <button id="btnVideoHistory" class="btn btn--ghost btn--sm" type="button">刷新</button>
+            </div>
           </div>
           <ul id="videoHistoryList" class="history">
             <li class="empty">暂无视频记录</li>
@@ -214,7 +231,10 @@
       <section class="panel" id="imageHistoryPanel">
         <div class="panel__head">
           <h2>历史记录</h2>
-          <button id="btnRefresh" class="btn btn--ghost btn--sm" type="button">刷新</button>
+          <div class="history__actions">
+            <button id="btnClearImageHistory" class="btn btn--ghost btn--sm" type="button" disabled>清空全部</button>
+            <button id="btnRefresh" class="btn btn--ghost btn--sm" type="button">刷新</button>
+          </div>
         </div>
         <ul id="historyList" class="history">
           <li class="empty">暂无记录</li>

@@ -20,6 +20,7 @@
     VIDEO_HISTORY_PATH: '/api/video/history',
     VIDEO_RECORD_PATH: '/api/videos',
     HISTORY_PATH: '/api/history',
+    RECORD_PATH: '/api/records',
     HEALTH_PATH: '/api/health',
 
     // 上传字段名
@@ -33,7 +34,15 @@
 
     // 视频抽帧
     MAX_VIDEO_MB: 200,
-    VIDEO_ACCEPT_MIME: ['video/mp4', 'video/x-msvideo', 'video/quicktime', 'video/webm', 'video/x-matroska'],
+    VIDEO_ACCEPT_MIME: [
+      'video/mp4',
+      'video/x-msvideo',
+      'video/quicktime',
+      'video/webm',
+      'video/x-matroska',
+      'video/x-m4v',
+      'video/mpeg'
+    ],
     VIDEO_ACCEPT_EXT: ['.mp4', '.avi', '.mov', '.mkv', '.webm', '.m4v', '.mpg', '.mpeg'],
     VIDEO_SAMPLE_FPS: 1,        // 默认每秒抽 1 帧
     VIDEO_MAX_FRAMES: 30,       // 默认最多检测 30 帧

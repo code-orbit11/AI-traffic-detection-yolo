@@ -17,6 +17,11 @@
 
   // 'image' 单图检测 | 'video' 视频抽帧检测
   var mode = 'image';
+  var videoCapability = {
+    supported: false,
+    known: false,
+    reason: '正在检查后端视频能力…'
+  };
 
   var state = {
     mode: 'api',              // 'api' | 'mock'
@@ -49,6 +54,7 @@
 
     // 视频模式自己管状态，这里只把元素初始化好，真正创建时机在切到视频时
     if (window.VideoMode) window.VideoMode.init();
+    setVideoCapability(false, '正在检查后端视频能力…');
 
     bindEvents();
     applyModeUI();
@@ -61,6 +67,7 @@
       $('mockToggle').checked = true;
       state.mode = 'mock';
       setApiState('mock');
+      setVideoCapability(false, '离线演示仅支持图片模式');
     }
 
     checkHealth();
@@ -102,6 +109,7 @@
     $('btnReset').addEventListener('click', resetView);
     $('btnDownload').addEventListener('click', downloadResult);
     $('btnRefresh').addEventListener('click', function () { loadHistory(true); });
+    $('btnClearImageHistory').addEventListener('click', clearAllImageHistory);
 
     $('threshold').addEventListener('input', function (e) {
       var v = parseFloat(e.target.value) || 0;
@@ -123,11 +131,13 @@
       state.mode = e.target.checked ? 'mock' : 'api';
       if (state.mode === 'mock') {
         setApiState('mock');
+        setVideoCapability(false, '离线演示仅支持图片模式');
         toast('已切换为离线演示：使用手写假 JSON，不依赖后端', 'ok');
         if (!state.result) loadDemo();
         else loadHistory();
       } else {
         setApiState('idle');
+        setVideoCapability(false, '正在检查后端视频能力…');
         toast('已切回真实接口模式', 'ok');
         checkHealth();
         loadHistory();
@@ -146,6 +156,13 @@
 
     // 历史记录点击回看
     $('historyList').addEventListener('click', function (e) {
+      var del = e.target.closest('.history__delete');
+      if (del) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteImageHistory(del.getAttribute('data-id'));
+        return;
+      }
       var li = e.target.closest('.history__item');
       if (!li) return;
       var id = li.getAttribute('data-id');
@@ -215,6 +232,10 @@
     if (next === mode) return;
 
     if (next === 'video') {
+      if (!videoCapability.supported) {
+        toast(videoCapability.reason || '当前后端版本不支持视频检测，请更新并重启后端', 'warn', 6000);
+        return;
+      }
       if (state.busy) { toast('图片正在检测中，请等本次结果返回后再切换', 'warn'); return; }
       cancelPending();               // 图片模式在途请求作废，避免晚到的响应写回界面
       mode = 'video';
@@ -247,7 +268,19 @@
     $('imageToolbar').hidden = isVideo;
     $('videoToolbar').hidden = !isVideo;
     $('imageHistoryPanel').hidden = isVideo;
-    $('modeHint').textContent = isVideo
+    refreshModeHint();
+  }
+
+  function refreshModeHint() {
+    var hint = $('modeHint');
+    if (!hint) return;
+    if (!videoCapability.supported) {
+      hint.textContent = videoCapability.reason || '当前后端版本不支持视频检测，请更新并重启后端';
+      hint.classList.add('is-warn');
+      return;
+    }
+    hint.classList.remove('is-warn');
+    hint.textContent = mode === 'video'
       ? '按固定间隔抽帧，逐帧检测后沿时间轴回看'
       : '单张图片：上传即出结果，按类别统计';
   }
@@ -400,7 +433,7 @@
     promise.then(function (result) {
       if (seq !== state.seq) return;          // 期间换过图/清空过，丢弃
       state.result = result;
-      setApiState(state.mode === 'mock' ? 'mock' : 'ok');
+      setApiState(state.mode === 'mock' ? 'mock' : (videoCapability.supported ? 'ok' : 'warn'));
       renderer.setData(result.detections);
       updateMeta(result);
       afterDetect(result);
@@ -449,6 +482,7 @@
     $('dropZone').classList.toggle('is-busy', busy);
     // 历史列表视觉置灰（仍可点击，点击时由 loadRecord 提示"检测中请稍候"）
     $('historyList').classList.toggle('is-busy', busy);
+    $('btnClearImageHistory').disabled = busy || !state.history.length;
 
     if (busy) {
       state.timerStart = Date.now();
@@ -473,7 +507,9 @@
     if (result) {
       var ms = result.inferenceMs != null ? Number(result.inferenceMs) : null;
       parts.push('推理 ' + (ms != null ? (ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : ms.toFixed(1) + ' ms') : '—'));
-      parts.push('目标 ' + result.detections.length + ' 个');
+      parts.push(result.detections.length
+        ? '目标 ' + result.detections.length + ' 个'
+        : '本次未检测到目标（0 个目标）');
       if (result.recordId != null) parts.push('记录 #' + result.recordId);
     }
     $('imgMeta').textContent = parts.join('  ·  ');
@@ -585,6 +621,7 @@
       if (showToast) toast(state.history.length ? '已刷新历史记录' : '暂无历史记录', state.history.length ? 'ok' : 'warn');
     }).catch(function () {
       box.innerHTML = '<li class="empty">历史记录加载失败：后端 /api/history 未就绪</li>';
+      $('btnClearImageHistory').disabled = true;
       if (showToast) toast('历史记录加载失败，可先用「离线演示」查看效果', 'error');
     });
   }
@@ -613,12 +650,15 @@
 
   function renderHistory() {
     var box = $('historyList');
+    var clearBtn = $('btnClearImageHistory');
     if (!state.history.length) {
       box.innerHTML = '<li class="empty">暂无记录</li>';
+      if (clearBtn) clearBtn.disabled = true;
       return;
     }
     box.innerHTML = state.history.map(function (it) {
       var active = String(it.id) === String(state.activeHistoryId) ? ' is-active' : '';
+      var count = it.total != null ? it.total : (it.detections ? it.detections.length : 0);
       return '' +
         '<li class="history__item' + active + '" data-id="' + it.id + '">' +
           '<img class="history__thumb" src="' + (it.imageUrl || '') + '" alt="历史图片" loading="lazy" />' +
@@ -626,9 +666,12 @@
             '<span class="history__title">记录 #' + it.id + '</span>' +
             '<span class="history__time">' + (it.createdAt || '时间未知') + '</span>' +
           '</span>' +
-          '<span class="history__count">' + (it.total != null ? it.total : it.detections.length) + ' 个</span>' +
+          '<span class="history__count">' + count + ' 个</span>' +
+          '<button class="history__delete" type="button" data-id="' + it.id + '" title="删除记录 #' + it.id +
+          '" aria-label="删除记录 #' + it.id + '">×</button>' +
         '</li>';
     }).join('');
+    if (clearBtn) clearBtn.disabled = state.busy;
 
     // 缩略图加载失败（例如历史里存了已失效的地址）时给个占位，别显示裂图
     Array.prototype.forEach.call(box.querySelectorAll('.history__thumb'), function (img) {
@@ -637,6 +680,82 @@
         img.removeAttribute('src');
         img.alt = '图片已失效';
       });
+    });
+  }
+
+  function deleteImageHistory(id) {
+    if (state.busy || (window.VideoMode && window.VideoMode.isBusy())) {
+      toast('正在检测中，请等本次结果返回后再删除历史记录', 'warn');
+      return;
+    }
+    if (!id) return;
+    if (state.mode === 'mock') {
+      state.history = state.history.filter(function (item) { return String(item.id) !== String(id); });
+      if (String(state.activeHistoryId) === String(id)) state.activeHistoryId = null;
+      renderHistory();
+      toast('已从离线演示列表移除记录', 'ok');
+      return;
+    }
+    if (String(id).indexOf('local-') === 0) {
+      state.history = state.history.filter(function (item) { return String(item.id) !== String(id); });
+      renderHistory();
+      toast('已移除本地未入库记录', 'ok');
+      return;
+    }
+    if (!window.confirm('确定删除图片检测记录 #' + id + ' 吗？')) return;
+    api.deleteRecord(id).then(function () {
+      state.history = state.history.filter(function (item) { return String(item.id) !== String(id); });
+      if (String(state.activeHistoryId) === String(id)) state.activeHistoryId = null;
+      renderHistory();
+      toast('已删除图片记录 #' + id, 'ok');
+    }).catch(function (err) {
+      toast((err && err.message) || '删除图片历史失败', 'error', 5200);
+    });
+  }
+
+  function clearAllImageHistory() {
+    if (state.busy || (window.VideoMode && window.VideoMode.isBusy())) {
+      toast('正在检测中，请等本次结果返回后再清空历史', 'warn');
+      return;
+    }
+    if (state.mode === 'mock') {
+      if (!state.history.length || !window.confirm('确定清空当前离线演示历史列表吗？')) return;
+      state.history = [];
+      state.activeHistoryId = null;
+      renderHistory();
+      toast('已清空离线演示历史列表', 'ok');
+      return;
+    }
+    if (!window.confirm('确定清空全部图片检测历史吗？\n这会删除所有图片历史记录，但不会影响已导出的本地文件。')) return;
+    var btn = $('btnClearImageHistory');
+    btn.disabled = true;
+    var deleted = 0;
+
+    function deleteBatch() {
+      // 后端单次最多返回 100 条，循环「取一页→删除→再取」直到彻底清空。
+      return api.history(100).then(function (items) {
+        if (!items.length) return null;
+        return Promise.all(items.map(function (item) {
+          return api.deleteRecord(item.id).then(function () {
+            deleted += 1;
+          }).catch(function (err) {
+            if (err && err.status === 404) return;
+            throw err;
+          });
+        })).then(deleteBatch);
+      });
+    }
+
+    deleteBatch().then(function () {
+      state.history = [];
+      state.activeHistoryId = null;
+      renderHistory();
+      toast('已清空全部图片历史，共删除 ' + deleted + ' 条', 'ok');
+    }).catch(function (err) {
+      toast((err && err.message) || '清空图片历史失败，请稍后重试', 'error', 5600);
+      loadHistory(false);
+    }).finally(function () {
+      renderHistory();
     });
   }
 
@@ -650,12 +769,16 @@
     state.activeHistoryId = item.id;
     showImage(item.imageUrl, false);
 
-    var dets = item.detections && item.detections.length ? item.detections : null;
-    if (!dets) {
-      toast('该记录没有返回检测结果：建议历史接口带上 detections 字段（见 docs/api-contract.md）', 'warn', 5200);
+    if (!Array.isArray(item.detections)) {
+      state.result = null;
+      renderer.clear();
+      updateMeta(null);
+      renderStats([], 0, false);
+      toast('历史记录数据异常：缺少 detections 检测结果字段，建议更新后端或检查接口返回', 'warn', 5600);
       renderHistory();
       return;
     }
+    var dets = item.detections;
     var norm = window.ApiNormalize.detect({ detections: dets, summary: item.summary || null });
     state.result = norm;
     renderer.setData(norm.detections);
@@ -707,26 +830,101 @@
   }
 
   function checkHealth() {
-    if (state.mode === 'mock') return;
-    api.health().then(function (status) {
-      setApiState(status && status < 500 ? 'ok' : 'err');
-    }).catch(function () { setApiState('err'); });
+    if (state.mode === 'mock') {
+      setVideoCapability(false, '离线演示仅支持图片模式');
+      return;
+    }
+    api.health().then(function (response) {
+      if (state.mode === 'mock') return;
+      var httpStatus = Number(response && response.httpStatus) || 0;
+      var body = response && response.data;
+      var model = body && body.model;
+
+      if (httpStatus >= 500 || (body && body.status === 'degraded') ||
+          (model && model.loaded === false)) {
+        setApiState('err', '模型未加载', '后端在线，但模型没有成功加载，请检查权重文件和后端日志');
+        setVideoCapability(false, '模型未加载，视频检测暂不可用');
+        return;
+      }
+      if (!response || httpStatus < 200 || httpStatus >= 500) {
+        setApiState('err', '后端不可用', '健康检查失败，请确认 Flask 服务已启动');
+        setVideoCapability(false, '后端不可用，请先启动后端服务');
+        return;
+      }
+
+      var video = body && body.video;
+      if (video && video.supported === true) {
+        setVideoCapability(true, '', {
+          maxMb: video.max_mb,
+          sampleFps: video.sample_fps,
+          maxFrames: video.max_frames,
+          frameLimit: video.frame_limit,
+          ext: video.ext
+        });
+        setApiState('ok');
+      } else {
+        setVideoCapability(false, '当前后端版本不支持视频检测，请更新并重启后端', video || null);
+        setApiState('warn', '接口在线 · 仅图片', '当前后端未声明视频能力，图片检测仍可使用，视频入口已停用');
+      }
+    }).catch(function () {
+      if (state.mode === 'mock') return;
+      setApiState('err', '后端不可用', '无法连接 ' + (cfg.API_BASE || location.origin) + '，请确认 Flask 已启动');
+      setVideoCapability(false, '后端不可用，请先启动后端服务');
+    });
   }
 
-  function setApiState(kind) {
+  function setVideoCapability(supported, reason, videoInfo) {
+    videoCapability = {
+      supported: !!supported,
+      known: true,
+      reason: reason || (supported ? '' : '当前后端版本不支持视频检测，请更新并重启后端')
+    };
+    var btn = $('modeVideo');
+    if (btn) {
+      btn.disabled = !videoCapability.supported;
+      btn.setAttribute('aria-disabled', String(!videoCapability.supported));
+      btn.title = videoCapability.supported ? '视频抽帧检测' : videoCapability.reason;
+    }
+    if (window.VideoMode && window.VideoMode.setCapability) {
+      var payload = Object.assign({
+        supported: videoCapability.supported,
+        known: true,
+        reason: videoCapability.reason
+      }, videoInfo || {});
+      window.VideoMode.setCapability(payload);
+    }
+    if (!videoCapability.supported && mode === 'video' &&
+        !(window.VideoMode && window.VideoMode.isBusy())) {
+      setMode('image');
+    }
+    refreshModeHint();
+  }
+
+  function markVideoUnsupported(reason) {
+    setVideoCapability(false, reason || '当前后端版本不支持视频检测，请更新并重启后端');
+    if (mode === 'video') {
+      // 检测失败后的 finally 会把 busy 置回 false，下一拍再自动回图片模式。
+      setTimeout(function () {
+        if (mode === 'video' && !(window.VideoMode && window.VideoMode.isBusy())) setMode('image');
+      }, 0);
+    }
+  }
+
+  function setApiState(kind, text, title) {
     var el = $('apiState');
     var map = {
       idle: ['pill--idle', '接口未连接'],
       ok: ['pill--ok', '接口已连接'],
       err: ['pill--err', '接口未连接'],
+      warn: ['pill--warn', '接口在线 · 仅图片'],
       mock: ['pill--mock', '离线演示']
     };
     var cfgItem = map[kind] || map.idle;
     el.className = 'pill ' + cfgItem[0];
-    el.textContent = cfgItem[1];
-    el.title = kind === 'err'
+    el.textContent = text || cfgItem[1];
+    el.title = title || (kind === 'err'
       ? '未能访问 ' + (cfg.API_BASE || location.origin) + '，请确认 Flask 已启动；也可打开「离线演示」'
-      : '当前接口：' + (cfg.API_BASE || '同域部署');
+      : '当前接口：' + (cfg.API_BASE || '同域部署'));
   }
 
   var toastTimer = null;
@@ -752,6 +950,7 @@
     toast: toast,
     renderStats: renderStats,
     mode: function () { return mode; },
-    isMock: function () { return state.mode === 'mock'; }
+    isMock: function () { return state.mode === 'mock'; },
+    videoUnsupported: markVideoUnsupported
   };
 })();

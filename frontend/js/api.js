@@ -38,25 +38,57 @@
   }
 
   /**
+   * 把常见 HTTP 状态码翻译成面向用户的中文。
+   * 后端 JSON 里如果已经给了中文 message，会优先保留后端原文。
+   */
+  function statusFallbackMessage(status, context) {
+    if (status === 405) {
+      return context === 'video'
+        ? '当前后端版本不支持视频检测（HTTP 405），请更新并重启后端'
+        : '当前后端不支持该请求（HTTP 405）';
+    }
+    if (status === 404) {
+      return context === 'video'
+        ? '视频接口未部署或与当前后端版本不匹配（HTTP 404），请更新并重启后端'
+        : '请求的接口不存在（HTTP 404）';
+    }
+    if (status === 413) return '文件超过大小限制（HTTP 413），请压缩或截取后重试';
+    if (status === 415) return '后端不支持当前文件格式（HTTP 415）';
+    if (status === 503) return '模型未加载或检测服务暂不可用（HTTP 503），请检查后端权重';
+    if (status >= 500) return '后端内部错误（HTTP ' + status + '），请查看后端日志';
+    if (status >= 400) return (context === 'video' ? '视频请求失败' : '请求失败') + '（HTTP ' + status + '）';
+    return '';
+  }
+
+  /** 从 HTTP 状态码 + 响应文本构造中文错误，保留后端给出的中文业务提示。 */
+  function makeHttpError(status, text, fallback, context) {
+    var msg = '';
+    if (text) {
+      try {
+        var body = JSON.parse(text);
+        msg = body && (body.message || body.msg || body.error);
+      } catch (e) {
+        // Flask 默认错误页是 HTML。只有其中没有中文时才用状态码映射覆盖。
+        msg = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+      }
+    }
+    var mapped = statusFallbackMessage(status, context);
+    if (!msg || !/[\u4e00-\u9fff]/.test(msg)) {
+      msg = mapped || msg || fallback || ('请求失败（HTTP ' + status + '）');
+    }
+    var err = new Error(msg);
+    err.status = status;
+    return err;
+  }
+
+  /**
    * 读取错误响应体里的提示文案。
    * 接口约定是 4xx/5xx 返回 {success:false, message:"..."}，
-   * 直接抛 "HTTP 400" 会把后端给用户看的中文提示丢掉，这里先解析再抛。
+   * 直接抛 "HTTP 400" 会把后端给用户看的中文提示丢掉；英文 405 等则转成中文。
    */
-  function readErrorMessage(res, fallback) {
+  function readErrorMessage(res, fallback, context) {
     return res.text().then(function (text) {
-      var msg = '';
-      if (text) {
-        try {
-          var body = JSON.parse(text);
-          msg = body && (body.message || body.msg || body.error);
-        } catch (e) {
-          // 不是 JSON（例如 Flask 默认 HTML 错误页）：剥掉标签取一小段可读文本
-          msg = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-        }
-      }
-      var err = new Error(msg || fallback);
-      err.status = res.status;
-      return err;
+      return makeHttpError(res.status, text, fallback, context);
     });
   }
 
@@ -253,15 +285,18 @@
     if (!Array.isArray(items)) items = [];
 
     return items.map(function (it, idx) {
+      // 注意：[] 是合法的「本次未检测到目标」，null 才表示接口没有返回 detections 字段。
       var dets = Array.isArray(it.detections) ? it.detections
-        : (Array.isArray(it.result && it.result.detections) ? it.result.detections : []);
+        : (Array.isArray(it.result && it.result.detections) ? it.result.detections : null);
       var url = resolveImageUrl(it.image_url || it.imageUrl || it.image_path || it.image || it.path || '');
       return {
         id: it.id != null ? it.id : (it.record_id != null ? it.record_id : idx),
         imageUrl: url,
         createdAt: it.created_at || it.createdAt || it.timestamp || it.time || '',
         detections: dets,
-        total: it.total != null ? it.total : (it.summary && it.summary.total) || dets.length,
+        total: it.total != null
+          ? it.total
+          : (it.summary && it.summary.total != null ? it.summary.total : (dets ? dets.length : 0)),
         summary: it.summary || null
       };
     });
@@ -333,45 +368,113 @@
     if (opts.endTime != null) form.append('end_time', String(opts.endTime));
 
     var timeout = opts.timeout || cfg.VIDEO_TIMEOUT;
-    var ctrl = new AbortController();
-    var timedOut = false;
-    var timer = setTimeout(function () {
-      timedOut = true;
-      ctrl.abort();
-    }, timeout);
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      var settled = false;
+      var timedOut = false;
+      var timer = null;
 
-    return fetch(url(cfg.VIDEO_DETECT_PATH), {
-      method: 'POST',
-      body: form,
-      signal: mergeSignals(ctrl.signal, externalSignal)
-    }).then(function (res) {
-      if (!res.ok) {
-        var fallback = '视频检测接口返回 HTTP ' + res.status +
-          (res.status === 413 ? '（视频超过后端大小限制）' : (res.status === 400 ? '（视频参数有误）' : ''));
-        return readErrorMessage(res, fallback).then(function (err) { throw err; });
+      function cleanup() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
       }
-      return res.json();
-    }).then(function (raw) {
-      if (raw && raw.success === false) {
-        throw new Error(raw.message || raw.error || '后端返回失败');
+      function makeAbortError() {
+        var err = new Error('视频检测已取消');
+        err.name = 'AbortError';
+        return err;
       }
-      var data = normalizeVideo(raw || {});
-      if (!data.frames.length) {
-        data.empty = true;
+      function onExternalAbort() {
+        try { xhr.abort(); } catch (e) { /* 忽略 */ }
       }
-      return data;
-    }).catch(function (err) {
-      if (err && err.name === 'AbortError') {
-        if (timedOut) {
-          var e = new Error('视频检测超时（' + Math.round(timeout / 1000) + 's）：可把「最多帧数」调小，或缩短视频再试');
-          e.name = 'TimeoutError';
-          throw e;
+      function finishReject(err) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      }
+      function finishResolve(value) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      }
+
+      if (externalSignal && externalSignal.aborted) {
+        reject(makeAbortError());
+        return;
+      }
+      xhr.open('POST', url(cfg.VIDEO_DETECT_PATH), true);
+      if (externalSignal) externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      timer = setTimeout(function () {
+        timedOut = true;
+        try { xhr.abort(); } catch (e) { /* 忽略 */ }
+      }, timeout);
+
+      if (xhr.upload) {
+        if (typeof opts.onUploadProgress === 'function') {
+          xhr.upload.onprogress = function (evt) {
+            if (evt.lengthComputable) opts.onUploadProgress(evt.loaded, evt.total);
+          };
         }
-        throw err;
+        xhr.upload.onload = function () {
+          if (typeof opts.onStage === 'function') opts.onStage('sampling');
+        };
       }
-      throw err;
-    }).finally(function () {
-      clearTimeout(timer);
+
+      xhr.onload = function () {
+        if (settled) return;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          var raw;
+          try {
+            raw = JSON.parse(xhr.responseText || '{}');
+          } catch (e) {
+            finishReject(new Error('后端返回的视频结果不是合法 JSON'));
+            return;
+          }
+          if (raw && raw.success === false) {
+            var failed = new Error(raw.message || raw.error || '后端返回失败');
+            failed.status = xhr.status;
+            finishReject(failed);
+            return;
+          }
+          if (typeof opts.onStage === 'function') opts.onStage('finalizing');
+          try {
+            var data = normalizeVideo(raw || {});
+            if (!data.frames.length) data.empty = true;
+            finishResolve(data);
+          } catch (e) {
+            finishReject(e);
+          }
+          return;
+        }
+        var fallback = '视频检测接口返回 HTTP ' + xhr.status;
+        finishReject(makeHttpError(xhr.status, xhr.responseText || '', fallback, 'video'));
+      };
+      xhr.onerror = function () {
+        if (settled) return;
+        var err = new Error('无法连接后端，请确认 Flask 服务已启动');
+        err.code = 'NETWORK';
+        finishReject(err);
+      };
+      xhr.onabort = function () {
+        if (settled) return;
+        if (timedOut) {
+          var err = new Error('视频检测超时（' + Math.round(timeout / 1000) + 's）：可把「最多帧数」调小，或缩短视频再试');
+          err.name = 'TimeoutError';
+          finishReject(err);
+        } else {
+          finishReject(makeAbortError());
+        }
+      };
+
+      if (typeof opts.onStage === 'function') {
+        opts.onStage('uploading', { loaded: 0, total: file.size || 0 });
+      }
+      try {
+        xhr.send(form);
+      } catch (e) {
+        finishReject(e);
+      }
     });
   };
 
@@ -382,7 +485,7 @@
       return fetch(url(cfg.VIDEO_HISTORY_PATH) + '?limit=' + n, { signal: signal });
     }, 15000).then(function (res) {
       if (!res.ok) {
-        return readErrorMessage(res, '视频历史接口返回 HTTP ' + res.status)
+        return readErrorMessage(res, '视频历史接口返回 HTTP ' + res.status, 'video')
           .then(function (err) { throw err; });
       }
       return res.json();
@@ -395,7 +498,7 @@
       return fetch(url(cfg.VIDEO_RECORD_PATH) + '/' + encodeURIComponent(id), { signal: signal });
     }, 20000).then(function (res) {
       if (!res.ok) {
-        return readErrorMessage(res, '视频详情返回 HTTP ' + res.status)
+        return readErrorMessage(res, '视频详情返回 HTTP ' + res.status, 'video')
           .then(function (err) { throw err; });
       }
       return res.json();
@@ -441,16 +544,55 @@
   };
 
   /**
-   * 连通性探测：只要拿到了 HTTP 响应就说明服务在跑。
-   * 返回状态码，404 表示「服务在、但没实现 /api/health」，不应误判为断连。
+   * 连通性探测：返回状态码和响应 JSON。
+   * 不只会判断「服务在不在」，还让页面读取 video.supported 等能力字段，
+   * 避免旧后端返回 200 但实际没有视频接口时，页面仍误显示「全部正常」。
    */
   ApiClient.prototype.health = function () {
     return withTimeout(function (signal) {
       return fetch(url(cfg.HEALTH_PATH), { signal: signal, cache: 'no-store' });
     }, 5000).then(function (res) {
-      return res.status;
+      return res.text().then(function (text) {
+        var body = null;
+        if (text) {
+          try { body = JSON.parse(text); } catch (e) { body = null; }
+        }
+        return { httpStatus: res.status, ok: res.ok, data: body };
+      });
     });
   };
+
+  /** 删除单条图片历史 */
+  ApiClient.prototype.deleteRecord = function (id) {
+    return deleteResource(url(cfg.RECORD_PATH) + '/' + encodeURIComponent(id), '图片历史');
+  };
+
+  /** 删除单条视频历史 */
+  ApiClient.prototype.deleteVideo = function (id) {
+    return deleteResource(url(cfg.VIDEO_RECORD_PATH) + '/' + encodeURIComponent(id), '视频历史');
+  };
+
+  function deleteResource(target, label) {
+    return withTimeout(function (signal) {
+      return fetch(target, { method: 'DELETE', signal: signal });
+    }, 15000).then(function (res) {
+      if (!res.ok) {
+        return readErrorMessage(res, label + '删除接口返回 HTTP ' + res.status)
+          .then(function (err) { throw err; });
+      }
+      return res.json().catch(function () { return { success: true }; });
+    }).then(function (raw) {
+      if (raw && raw.success === false) throw new Error(raw.message || (label + '删除失败'));
+      return raw;
+    }).catch(function (err) {
+      if (err && err.name === 'TypeError') {
+        var e = new Error('无法连接后端，请确认 Flask 服务已启动');
+        e.code = 'NETWORK';
+        throw e;
+      }
+      throw err;
+    });
+  }
 
   window.ApiClient = ApiClient;
   window.ApiNormalize = {
