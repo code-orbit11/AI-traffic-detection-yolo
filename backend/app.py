@@ -553,7 +553,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--device", help="cpu / cuda:0，默认自动")
     parser.add_argument("--conf", type=float, help="置信度阈值，默认 0.25")
     parser.add_argument("--iou", type=float, help="NMS IoU 阈值，默认 0.45")
-    parser.add_argument("--imgsz", type=int, help="推理尺寸，默认 640")
+    parser.add_argument("--imgsz", type=int, help="推理尺寸，默认 800（手机平衡版权重口径）")
     parser.add_argument("--no-frontend", action="store_true", help="不托管 frontend 目录")
     parser.add_argument("--debug", action="store_true", help="Flask 调试模式（改代码自动重载）")
     return parser.parse_args(argv)
