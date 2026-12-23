@@ -67,8 +67,10 @@ h1, h2 { margin: 0; font-weight: 600; }
   box-shadow: 0 6px 14px -8px rgba(37, 99, 235, .9);
 }
 
+.brand__text { min-width: 0; }
 .brand__text h1 { font-size: 17px; letter-spacing: .2px; }
 .brand__text p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.brand__sub { line-height: 1.35; overflow-wrap: anywhere; }
 
 .topbar__right { display: flex; align-items: center; gap: 16px; }
 
