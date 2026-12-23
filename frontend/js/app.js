@@ -15,6 +15,9 @@
   var api = new ApiClient();
   var renderer = null;
 
+  // 'image' 单图检测 | 'video' 视频抽帧检测
+  var mode = 'image';
+
   var state = {
     mode: 'api',              // 'api' | 'mock'
     file: null,
@@ -34,7 +37,9 @@
 
   function init() {
     renderer = new DetectionRenderer($('preview'), $('overlay'));
-    renderer.onRendered = function (items) { renderStats(items); };
+    renderer.onRendered = function (items) {
+      if (mode === 'image') renderStats(items);
+    };
     renderer.setThreshold(cfg.DEFAULT_THRESHOLD);
     $('thVal').textContent = cfg.DEFAULT_THRESHOLD.toFixed(2);
     $('threshold').value = cfg.DEFAULT_THRESHOLD;
@@ -42,7 +47,11 @@
       ? cfg.API_BASE
       : (location.protocol === 'file:' ? 'file:// 打开（无法调接口）' : location.origin);
 
+    // 视频模式自己管状态，这里只把元素初始化好，真正创建时机在切到视频时
+    if (window.VideoMode) window.VideoMode.init();
+
     bindEvents();
+    applyModeUI();
 
     // 演示直达：index.html?demo=1（可选 &mock=1 强制离线演示）
     // 用途：答辩时一个链接直接出结果；做报告截图时也不用每次手动点。
@@ -69,6 +78,9 @@
 
   /* ============================ 事件绑定 ============================ */
   function bindEvents() {
+    $('modeImage').addEventListener('click', function () { setMode('image'); });
+    $('modeVideo').addEventListener('click', function () { setMode('video'); });
+
     $('btnChoose').addEventListener('click', function (e) {
       e.stopPropagation();
       $('fileInput').click();
@@ -95,15 +107,18 @@
       var v = parseFloat(e.target.value) || 0;
       $('thVal').textContent = v.toFixed(2);
       renderer.setThreshold(v);
+      if (window.VideoMode) window.VideoMode.setThreshold(v);
     });
 
     $('mockToggle').addEventListener('change', function (e) {
       // 检测进行中不允许切模式：切了之后在途响应会落到错误的模式下
-      if (state.busy) {
+      if (state.busy || (window.VideoMode && window.VideoMode.isBusy())) {
         e.target.checked = state.mode === 'mock';
         toast('正在检测中，请等本次结果返回后再切换模式', 'warn');
         return;
       }
+      // 离线演示只有图片的假数据，开之前先回到图片模式
+      if (e.target.checked && mode === 'video') setMode('image');
       cancelPending();
       state.mode = e.target.checked ? 'mock' : 'api';
       if (state.mode === 'mock') {
@@ -119,13 +134,14 @@
       }
     });
 
-    // 统计面板：点击类别行隐藏/恢复该类
+    // 统计面板：点击类别行隐藏/恢复该类（视频模式下作用在当前帧的图层）
     $('statsList').addEventListener('click', function (e) {
       var row = e.target.closest('.stat');
       if (!row) return;
       var key = row.getAttribute('data-key');
       if (key === null) return;
-      renderer.toggleClass(Number(key));
+      if (mode === 'video' && window.VideoMode) window.VideoMode.toggleClass(Number(key));
+      else renderer.toggleClass(Number(key));
     });
 
     // 历史记录点击回看
@@ -137,13 +153,13 @@
       if (item) loadRecord(item);
     });
 
-    // 整页拖拽上传
+    // 整页拖拽上传（视频模式下转交给 VideoMode）
     var dragDepth = 0;
     window.addEventListener('dragenter', function (e) {
       if (!hasFile(e) || state.busy) return;
       e.preventDefault();
       dragDepth++;
-      $('dropZone').classList.add('is-dragover');
+      if (mode === 'image') $('dropZone').classList.add('is-dragover');
     });
     window.addEventListener('dragover', function (e) {
       if (!hasFile(e)) return;
@@ -160,14 +176,19 @@
       e.preventDefault();
       dragDepth = 0;
       $('dropZone').classList.remove('is-dragover');
+      if (mode === 'video') {
+        if (window.VideoMode) window.VideoMode.handleFiles(e.dataTransfer.files);
+        return;
+      }
       // 检测进行中禁止换图：否则旧响应回来会盖到新图上
       if (state.busy) { toast('正在检测中，请等本次结果返回后再换图', 'warn'); return; }
       handleFiles(e.dataTransfer.files);
     });
 
-    // Ctrl+V 粘贴截图/图片
+    // Ctrl+V 粘贴截图/图片（视频不支持粘贴，避免把图片塞进视频流程）
     window.addEventListener('paste', function (e) {
       if (!e.clipboardData) return;
+      if (mode === 'video') { toast('视频请点「选择视频」上传，粘贴只支持图片', 'warn'); return; }
       if (state.busy) { toast('正在检测中，请等本次结果返回后再换图', 'warn'); return; }
       var files = e.clipboardData.files;
       if (files && files.length) {
@@ -187,6 +208,48 @@
   function hasFile(e) {
     var dt = e.dataTransfer;
     return !!(dt && dt.types && Array.prototype.indexOf.call(dt.types, 'Files') !== -1);
+  }
+
+  /* ============================ 模式切换 ============================ */
+  function setMode(next) {
+    if (next === mode) return;
+
+    if (next === 'video') {
+      if (state.busy) { toast('图片正在检测中，请等本次结果返回后再切换', 'warn'); return; }
+      cancelPending();               // 图片模式在途请求作废，避免晚到的响应写回界面
+      mode = 'video';
+      applyModeUI();
+      if (window.VideoMode) window.VideoMode.activate();
+      return;
+    }
+
+    if (window.VideoMode && window.VideoMode.isBusy()) {
+      toast('视频正在抽帧检测中，请等结果返回后再切换', 'warn');
+      return;
+    }
+    mode = 'image';
+    applyModeUI();
+    if (window.VideoMode) window.VideoMode.deactivate();
+    // 回到图片模式：把统计面板换回当前图片的数据
+    if (state.result && $('preview').getAttribute('src')) renderer.render();
+    else renderStats([]);
+  }
+
+  /** 只切显示，不动数据：图片结果和视频结果各自保留，来回切不丢 */
+  function applyModeUI() {
+    var isVideo = mode === 'video';
+    $('modeImage').classList.toggle('is-active', !isVideo);
+    $('modeVideo').classList.toggle('is-active', isVideo);
+    $('modeImage').setAttribute('aria-selected', String(!isVideo));
+    $('modeVideo').setAttribute('aria-selected', String(isVideo));
+    $('imagePane').hidden = isVideo;
+    $('videoPane').hidden = !isVideo;
+    $('imageToolbar').hidden = isVideo;
+    $('videoToolbar').hidden = !isVideo;
+    $('imageHistoryPanel').hidden = isVideo;
+    $('modeHint').textContent = isVideo
+      ? '按固定间隔抽帧，逐帧检测后沿时间轴回看'
+      : '单张图片：上传即出结果，按类别统计';
   }
 
   /* ============================ 上传与校验 ============================ */
@@ -417,12 +480,19 @@
   }
 
   /* ============================ 统计面板 ============================ */
-  function renderStats(items) {
+  function renderStats(items, totalOverride, hasResult) {
     var list = $('statsList');
     items = items || [];
 
-    if (!items.length && !state.result) {
-      list.innerHTML = '<p class="empty">上传图片后显示各类别数量与平均置信度</p>';
+    var total = totalOverride != null
+      ? totalOverride
+      : (state.result ? state.result.detections.length : items.length);
+    var hasAny = hasResult != null ? hasResult : !!state.result;
+
+    if (!hasAny) {
+      list.innerHTML = '<p class="empty">' + (mode === 'video'
+        ? '上传视频后显示当前帧各类别数量与平均置信度'
+        : '上传图片后显示各类别数量与平均置信度') + '</p>';
       $('totalBadge').textContent = '0 个目标';
       return;
     }
@@ -437,7 +507,6 @@
       agg[id].confSum += it.conf;
     });
 
-    var total = state.result ? state.result.detections.length : items.length;
     $('totalBadge').textContent = items.length === total
       ? total + ' 个目标'
       : items.length + ' / ' + total + ' 个目标';
@@ -661,4 +730,15 @@
       pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  /**
+   * 给 js/video.js 用的最小接口：
+   * 视频模式只需要「弹提示 + 往侧边栏统计面板写数据」，不需要知道图片模式的其他状态。
+   */
+  window.AppUI = {
+    toast: toast,
+    renderStats: renderStats,
+    mode: function () { return mode; },
+    isMock: function () { return state.mode === 'mock'; }
+  };
 })();

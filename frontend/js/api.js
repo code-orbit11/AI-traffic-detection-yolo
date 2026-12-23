@@ -149,8 +149,106 @@
     };
   }
 
-  function normalizeHistory(raw) {
-    var items = raw.items || raw.records || raw.history || raw.data || raw.results;
+  /** 秒数 → mm:ss / h:mm:ss */
+  function formatTime(sec) {
+    var s = Math.max(0, Math.round(Number(sec) || 0));
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var r = s % 60;
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return h ? (h + ':' + p(m) + ':' + p(r)) : (p(m) + ':' + p(r));
+  }
+
+  /**
+   * 归一化 /api/detect_video 返回
+   * 期望结构（见 docs/api.md）：
+   * { success, video:{duration,fps,...}, frames:[{timestamp,image_url,detections,summary}], summary:{...} }
+   */
+  function normalizeVideo(raw) {
+    var v = raw.video || {};
+    var framesRaw = Array.isArray(raw.frames) ? raw.frames : [];
+
+    var frames = framesRaw.map(function (f, idx) {
+      var list = Array.isArray(f.detections) ? f.detections : [];
+      var dets = list.map(normalizeDetection).filter(function (d) { return !!d.bbox; });
+      var ts = toNumber(f.timestamp, 0);
+      return {
+        index: f.index != null ? f.index : idx,
+        frameIndex: f.frame_index != null ? f.frame_index : null,
+        timestamp: ts,
+        timeLabel: f.time_label || formatTime(ts),
+        imageUrl: resolveImageUrl(f.image_url || f.imageUrl || ''),
+        width: f.width,
+        height: f.height,
+        detections: dets,
+        total: dets.length,
+        summary: f.summary || buildSummary(dets),
+        inferenceMs: f.inference_ms != null ? f.inference_ms : null
+      };
+    });
+
+    var sm = raw.summary || {};
+    var counts = sm.counts || {};
+    if (!Object.keys(counts).length) {
+      frames.forEach(function (f) {
+        f.detections.forEach(function (d) {
+          counts[d.class_name] = (counts[d.class_name] || 0) + 1;
+        });
+      });
+    }
+
+    return {
+      video: {
+        name: v.name || '',
+        url: resolveImageUrl(v.url || ''),
+        width: toNumber(v.width),
+        height: toNumber(v.height),
+        duration: v.duration != null ? toNumber(v.duration, null) : null,
+        fps: toNumber(v.fps),
+        frameCount: toNumber(v.frame_count),
+        sampleFps: toNumber(v.sample_fps),
+        frameStep: toNumber(v.frame_step),
+        bytes: v.bytes || 0
+      },
+      frames: frames,
+      summary: {
+        sampled: toNumber(sm.total_sampled_frames, frames.length),
+        framesWithTargets: toNumber(sm.frames_with_targets, 0),
+        framesWithoutTargets: toNumber(sm.frames_without_targets, 0),
+        maxObjects: toNumber(sm.max_objects_per_frame, 0),
+        avgObjects: toNumber(sm.avg_objects_per_frame, 0),
+        totalDetections: toNumber(sm.total_detections, 0),
+        counts: counts,
+        coveredUntil: toNumber(sm.covered_until, 0),
+        truncated: !!sm.truncated
+      },
+      recordId: raw.record_id != null ? raw.record_id : null,
+      createdAt: raw.created_at || null,
+      inferenceMs: raw.inference_ms != null ? raw.inference_ms : null,
+      elapsedMs: raw.elapsed_ms != null ? raw.elapsed_ms : null,
+      model: raw.model || ''
+    };
+  }
+
+  /** 归一化视频历史列表（不含逐帧明细） */
+  function normalizeVideoHistory(raw) {
+    var items = raw.items || raw.records || [];
+    if (!Array.isArray(items)) items = [];
+    return items.map(function (it) {
+      return {
+        id: it.id,
+        videoName: it.video_name || '',
+        videoUrl: resolveImageUrl(it.video_url || ''),
+        cover: resolveImageUrl(it.cover || ''),
+        createdAt: it.created_at || '',
+        duration: it.duration != null ? it.duration : null,
+        sampled: it.sampled_frames != null ? it.sampled_frames : 0,
+        totalDetections: (it.summary && it.summary.total_detections) || 0
+      };
+    });
+  }
+
+  function normalizeHistory(raw) {    var items = raw.items || raw.records || raw.history || raw.data || raw.results;
     if (items && !Array.isArray(items) && Array.isArray(items.items)) items = items.items;
     if (!Array.isArray(items)) items = [];
 
@@ -220,8 +318,117 @@
     });
   };
 
-  ApiClient.prototype.history = function (limit) {
-    var n = limit || cfg.HISTORY_LIMIT;
+  /**
+   * 视频抽帧检测
+   * options: { sampleFps, maxFrames, startTime, endTime, timeout }
+   * 视频要抽帧逐张推理，默认超时比图片长得多（cfg.VIDEO_TIMEOUT）
+   */
+  ApiClient.prototype.detectVideo = function (file, options, externalSignal) {
+    var opts = options || {};
+    var form = new FormData();
+    form.append(cfg.VIDEO_FIELD, file, file.name || 'upload.mp4');
+    if (opts.sampleFps) form.append('sample_fps', String(opts.sampleFps));
+    if (opts.maxFrames) form.append('max_frames', String(opts.maxFrames));
+    if (opts.startTime != null) form.append('start_time', String(opts.startTime));
+    if (opts.endTime != null) form.append('end_time', String(opts.endTime));
+
+    var timeout = opts.timeout || cfg.VIDEO_TIMEOUT;
+    var ctrl = new AbortController();
+    var timedOut = false;
+    var timer = setTimeout(function () {
+      timedOut = true;
+      ctrl.abort();
+    }, timeout);
+
+    return fetch(url(cfg.VIDEO_DETECT_PATH), {
+      method: 'POST',
+      body: form,
+      signal: mergeSignals(ctrl.signal, externalSignal)
+    }).then(function (res) {
+      if (!res.ok) {
+        var fallback = '视频检测接口返回 HTTP ' + res.status +
+          (res.status === 413 ? '（视频超过后端大小限制）' : (res.status === 400 ? '（视频参数有误）' : ''));
+        return readErrorMessage(res, fallback).then(function (err) { throw err; });
+      }
+      return res.json();
+    }).then(function (raw) {
+      if (raw && raw.success === false) {
+        throw new Error(raw.message || raw.error || '后端返回失败');
+      }
+      var data = normalizeVideo(raw || {});
+      if (!data.frames.length) {
+        data.empty = true;
+      }
+      return data;
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') {
+        if (timedOut) {
+          var e = new Error('视频检测超时（' + Math.round(timeout / 1000) + 's）：可把「最多帧数」调小，或缩短视频再试');
+          e.name = 'TimeoutError';
+          throw e;
+        }
+        throw err;
+      }
+      throw err;
+    }).finally(function () {
+      clearTimeout(timer);
+    });
+  };
+
+  /** 最近视频检测列表 */
+  ApiClient.prototype.videoHistory = function (limit) {
+    var n = limit || cfg.VIDEO_HISTORY_LIMIT;
+    return withTimeout(function (signal) {
+      return fetch(url(cfg.VIDEO_HISTORY_PATH) + '?limit=' + n, { signal: signal });
+    }, 15000).then(function (res) {
+      if (!res.ok) {
+        return readErrorMessage(res, '视频历史接口返回 HTTP ' + res.status)
+          .then(function (err) { throw err; });
+      }
+      return res.json();
+    }).then(normalizeVideoHistory);
+  };
+
+  /** 单条视频检测详情（含逐帧结果，用于从历史里回看） */
+  ApiClient.prototype.videoRecord = function (id) {
+    return withTimeout(function (signal) {
+      return fetch(url(cfg.VIDEO_RECORD_PATH) + '/' + encodeURIComponent(id), { signal: signal });
+    }, 20000).then(function (res) {
+      if (!res.ok) {
+        return readErrorMessage(res, '视频详情返回 HTTP ' + res.status)
+          .then(function (err) { throw err; });
+      }
+      return res.json();
+    }).then(function (raw) {
+      if (raw && raw.success === false) {
+        throw new Error(raw.message || raw.error || '后端返回失败');
+      }
+      var item = (raw && raw.item) || {};
+      // 详情接口的字段是扁平结构：name/url 在 item 上，帧在 item.frames 里
+      return normalizeVideo({
+        video: {
+          name: item.video_name,
+          url: item.video_url,
+          width: item.width,
+          height: item.height,
+          duration: item.duration,
+          fps: item.fps,
+          frame_count: item.frame_count,
+          sample_fps: (item.summary && item.summary.sample_fps) || 0,
+          frame_step: (item.summary && item.summary.frame_step) || 0
+        },
+        frames: item.frames || [],
+        summary: item.summary || {},
+        record_id: item.id,
+        created_at: item.created_at,
+        inference_ms: item.inference_ms,
+        elapsed_ms: item.elapsed_ms,
+        model: item.model
+      });
+    });
+  };
+
+  ApiClient.prototype.history = function (limit) {    var n = limit || cfg.HISTORY_LIMIT;
     return withTimeout(function (signal) {
       return fetch(url(cfg.HISTORY_PATH) + '?limit=' + n, { signal: signal });
     }, 15000).then(function (res) {
@@ -246,5 +453,11 @@
   };
 
   window.ApiClient = ApiClient;
-  window.ApiNormalize = { detect: normalizeDetect, history: normalizeHistory, resolveImageUrl: resolveImageUrl };
+  window.ApiNormalize = {
+    detect: normalizeDetect,
+    video: normalizeVideo,
+    videoHistory: normalizeVideoHistory,
+    history: normalizeHistory,
+    resolveImageUrl: resolveImageUrl
+  };
 })();

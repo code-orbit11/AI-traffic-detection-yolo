@@ -29,51 +29,124 @@
   <main class="layout">
     <!-- ============ 左：上传 + 可视化 ============ -->
     <section class="panel panel--viewer">
+      <div class="modebar" role="tablist" aria-label="检测模式">
+        <button id="modeImage" class="modebar__btn is-active" type="button" role="tab"
+                aria-selected="true" aria-controls="imagePane">图片检测</button>
+        <button id="modeVideo" class="modebar__btn" type="button" role="tab"
+                aria-selected="false" aria-controls="videoPane">视频抽帧检测</button>
+        <span id="modeHint" class="modebar__hint">单张图片：上传即出结果，按帧统计</span>
+      </div>
+
       <div class="panel__head">
         <h2>检测结果</h2>
-        <div class="toolbar">
+        <div id="imageToolbar" class="toolbar">
           <button id="btnUpload" class="btn btn--ghost" type="button">重新上传</button>
           <button id="btnDownload" class="btn btn--ghost" type="button" disabled>下载结果图</button>
           <button id="btnReset" class="btn btn--ghost" type="button" disabled>清空</button>
         </div>
-      </div>
-
-      <!-- 上传区（未选图片时显示） -->
-      <div id="dropZone" class="dropzone" tabindex="0" role="button"
-           aria-label="上传图片：点击选择、拖拽文件到此处，或按 Ctrl+V 粘贴">
-        <div class="dropzone__icon" aria-hidden="true">
-          <svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor" stroke-width="2.4"
-               stroke-linecap="round" stroke-linejoin="round">
-            <rect x="6" y="10" width="36" height="28" rx="4" />
-            <circle cx="17" cy="20" r="3.2" />
-            <path d="M8 33l10-9 7 6 5-4 10 7" />
-          </svg>
-        </div>
-        <p class="dropzone__title">把交通场景图片拖到这里</p>
-        <p class="dropzone__sub">或点击选择文件 / Ctrl+V 粘贴 &nbsp;·&nbsp; 支持 JPG、PNG、WEBP、BMP，单张 ≤ 10MB</p>
-        <div class="dropzone__actions">
-          <button id="btnChoose" class="btn btn--primary" type="button">选择图片</button>
-          <button id="btnDemo" class="btn btn--ghost" type="button">载入示例图</button>
+        <div id="videoToolbar" class="toolbar" hidden>
+          <button id="btnVideoUpload" class="btn btn--ghost" type="button">重新上传</button>
+          <button id="btnVideoExport" class="btn btn--ghost" type="button" disabled>导出当前帧</button>
+          <button id="btnVideoReset" class="btn btn--ghost" type="button" disabled>清空</button>
         </div>
       </div>
 
-      <!-- 结果区（选图后显示） -->
-      <div id="stageWrap" class="stage-wrap" hidden>
-        <div id="stage" class="stage">
-          <!-- crossorigin 由 js/app.js 按"是否跨域"动态设置：
-               同源 / blob: 不设；跨域图片设 anonymous，这样后端返回 CORS 头时画布不被污染，
-               导出 PNG 才不会被浏览器拦；服务端没配 CORS 时会自动降级为普通加载。 -->
-          <img id="preview" alt="待检测的交通场景图片" />
-          <canvas id="overlay" aria-label="检测框图层"></canvas>
-          <div id="loading" class="stage__loading" hidden>
-            <span class="spinner" aria-hidden="true"></span>
-            <span id="loadingText">正在推理…</span>
+      <div id="imagePane">
+        <!-- 上传区（未选图片时显示） -->
+        <div id="dropZone" class="dropzone" tabindex="0" role="button"
+             aria-label="上传图片：点击选择、拖拽文件到此处，或按 Ctrl+V 粘贴">
+          <div class="dropzone__icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor" stroke-width="2.4"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="10" width="36" height="28" rx="4" />
+              <circle cx="17" cy="20" r="3.2" />
+              <path d="M8 33l10-9 7 6 5-4 10 7" />
+            </svg>
+          </div>
+          <p class="dropzone__title">把交通场景图片拖到这里</p>
+          <p class="dropzone__sub">或点击选择文件 / Ctrl+V 粘贴 &nbsp;·&nbsp; 支持 JPG、PNG、WEBP、BMP，单张 ≤ 10MB</p>
+          <div class="dropzone__actions">
+            <button id="btnChoose" class="btn btn--primary" type="button">选择图片</button>
+            <button id="btnDemo" class="btn btn--ghost" type="button">载入示例图</button>
           </div>
         </div>
-        <p id="imgMeta" class="stage__meta"></p>
+
+        <!-- 结果区（选图后显示） -->
+        <div id="stageWrap" class="stage-wrap" hidden>
+          <div id="stage" class="stage">
+            <!-- crossorigin 由 js/app.js 按"是否跨域"动态设置：
+                 同源 / blob: 不设；跨域图片设 anonymous，这样后端返回 CORS 头时画布不被污染，
+                 导出 PNG 才不会被浏览器拦；服务端没配 CORS 时会自动降级为普通加载。 -->
+            <img id="preview" alt="待检测的交通场景图片" />
+            <canvas id="overlay" aria-label="检测框图层"></canvas>
+            <div id="loading" class="stage__loading" hidden>
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="loadingText">正在推理…</span>
+            </div>
+          </div>
+          <p id="imgMeta" class="stage__meta"></p>
+        </div>
+      </div>
+
+      <!-- ============ 视频抽帧 ============ -->
+      <div id="videoPane" hidden>
+        <div id="videoDropZone" class="dropzone" tabindex="0" role="button"
+             aria-label="上传视频：点击选择或拖拽视频文件到此处">
+          <div class="dropzone__icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor" stroke-width="2.4"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <rect x="5" y="12" width="28" height="24" rx="4" />
+              <path d="M33 21l9-6v18l-9-6z" />
+              <path d="M14 20v8M18 18v12M22 21v6" />
+            </svg>
+          </div>
+          <p class="dropzone__title">把交通场景视频拖到这里</p>
+          <p class="dropzone__sub">按固定间隔抽帧逐张检测 &nbsp;·&nbsp; 支持 MP4、AVI、MOV、MKV、WebM，单个 ≤ 200MB</p>
+          <div class="dropzone__actions">
+            <button id="btnVideoChoose" class="btn btn--primary" type="button">选择视频</button>
+          </div>
+        </div>
+
+        <div id="videoResult" class="video-result" hidden>
+          <div class="video-grid">
+            <div class="video-stage-wrap">
+              <div id="videoStage" class="stage">
+                <img id="videoFrame" alt="当前抽帧画面" />
+                <canvas id="videoOverlay" aria-label="当前帧检测框图层"></canvas>
+                <div id="videoLoading" class="stage__loading" hidden>
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span id="videoLoadingText">正在抽帧检测…</span>
+                </div>
+              </div>
+              <p id="videoFrameMeta" class="stage__meta"></p>
+            </div>
+            <div class="video-side">
+              <video id="videoPlayer" class="video-player" controls preload="metadata"></video>
+              <p class="video-note">点时间轴缩略图会跳到对应画面；拖动视频进度条会自动切到最近的抽帧。</p>
+            </div>
+          </div>
+
+          <div class="strip-head">
+            <h3>时间轴抽帧 <span id="frameCount" class="strip-count">0 帧</span></h3>
+            <label class="check">
+              <input type="checkbox" id="onlyTargets" />
+              <span>只看有目标的帧</span>
+            </label>
+          </div>
+          <div id="frameStrip" class="frame-strip"></div>
+
+          <div class="chart-box">
+            <div class="chart-head">
+              <h3>各类目标数量随时间变化</h3>
+              <div id="chartLegend" class="chart-legend"></div>
+            </div>
+            <div id="chart" class="chart"></div>
+          </div>
+        </div>
       </div>
 
       <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" hidden />
+      <input id="videoInput" type="file" accept="video/mp4,video/x-msvideo,video/quicktime,video/webm,.mkv" hidden />
     </section>
 
     <!-- ============ 右：统计 + 历史 ============ -->
@@ -99,7 +172,46 @@
         <p class="legend-hint" id="legend">点击类别行可隐藏 / 恢复该类目标</p>
       </section>
 
-      <section class="panel">
+      <section class="panel" id="videoSummaryPanel" hidden>
+        <div class="panel__head">
+          <h2>视频概览</h2>
+          <span id="videoBadge" class="badge">—</span>
+        </div>
+        <div id="videoSummary" class="summary-grid">
+          <p class="empty">上传视频后显示时长、抽帧数与目标总量</p>
+        </div>
+
+        <div class="video-opts">
+          <label for="sampleFps">抽帧频率</label>
+          <select id="sampleFps">
+            <option value="0.5">每 2 秒 1 帧</option>
+            <option value="1" selected>每秒 1 帧</option>
+            <option value="2">每秒 2 帧</option>
+            <option value="3">每秒 3 帧</option>
+          </select>
+          <label for="maxFrames">最多帧数</label>
+          <select id="maxFrames">
+            <option value="10">10 帧</option>
+            <option value="20">20 帧</option>
+            <option value="30" selected>30 帧</option>
+            <option value="60">60 帧</option>
+            <option value="120">120 帧</option>
+          </select>
+          <p class="video-opts__hint">改完参数后重新上传视频生效；帧数越多等待越久</p>
+        </div>
+
+        <div class="recent-videos">
+          <div class="recent-videos__head">
+            <h3>最近视频检测</h3>
+            <button id="btnVideoHistory" class="btn btn--ghost btn--sm" type="button">刷新</button>
+          </div>
+          <ul id="videoHistoryList" class="history">
+            <li class="empty">暂无视频记录</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="panel" id="imageHistoryPanel">
         <div class="panel__head">
           <h2>历史记录</h2>
           <button id="btnRefresh" class="btn btn--ghost btn--sm" type="button">刷新</button>
@@ -122,6 +234,7 @@
   <script src="js/mock.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/video.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
