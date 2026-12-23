@@ -37,6 +37,28 @@ CREATE TABLE IF NOT EXISTS detect_records (
 );
 CREATE INDEX IF NOT EXISTS idx_detect_records_created
     ON detect_records (created_at DESC, id DESC);
+
+-- 视频抽帧检测：一次上传存一条，frames 里是每张抽帧图的检测结果（JSON）
+CREATE TABLE IF NOT EXISTS video_records (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_name     TEXT    NOT NULL,
+    video_url      TEXT    NOT NULL DEFAULT '',
+    cover          TEXT    NOT NULL DEFAULT '',
+    width          INTEGER NOT NULL DEFAULT 0,
+    height         INTEGER NOT NULL DEFAULT 0,
+    duration       REAL    NOT NULL DEFAULT 0,
+    fps            REAL    NOT NULL DEFAULT 0,
+    frame_count    INTEGER NOT NULL DEFAULT 0,
+    sampled_frames INTEGER NOT NULL DEFAULT 0,
+    frames         TEXT    NOT NULL DEFAULT '[]',
+    summary        TEXT    NOT NULL DEFAULT '{}',
+    inference_ms   REAL    NOT NULL DEFAULT 0,
+    elapsed_ms     REAL    NOT NULL DEFAULT 0,
+    model          TEXT    NOT NULL DEFAULT '',
+    created_at     TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_records_created
+    ON video_records (created_at DESC, id DESC);
 """
 
 
@@ -128,6 +150,69 @@ class RecordStore:
             cursor = conn.execute("DELETE FROM detect_records WHERE id = ?", (int(record_id),))
             return cursor.rowcount > 0
 
+    # ------------------------------------------------------------------ 视频
+    def insert_video(self, record: Dict[str, Any]) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO video_records
+                    (video_name, video_url, cover, width, height, duration, fps, frame_count,
+                     sampled_frames, frames, summary, inference_ms, elapsed_ms, model, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record["video_name"],
+                    record.get("video_url") or "",
+                    record.get("cover") or "",
+                    int(record.get("width") or 0),
+                    int(record.get("height") or 0),
+                    float(record.get("duration") or 0),
+                    float(record.get("fps") or 0),
+                    int(record.get("frame_count") or 0),
+                    int(record.get("sampled_frames") or 0),
+                    json.dumps(record.get("frames") or [], ensure_ascii=False),
+                    json.dumps(record.get("summary") or {}, ensure_ascii=False),
+                    float(record.get("inference_ms") or 0),
+                    float(record.get("elapsed_ms") or 0),
+                    record.get("model") or "",
+                    record["created_at"],
+                ),
+            )
+            return int(cursor.lastrowid)
+
+    def recent_videos(self, limit: int = 5, with_frames: bool = False) -> List[Dict[str, Any]]:
+        columns = "*" if with_frames else (
+            "id, video_name, video_url, cover, width, height, duration, fps, frame_count, "
+            "sampled_frames, summary, inference_ms, elapsed_ms, model, created_at"
+        )
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT {columns} FROM video_records
+                ORDER BY datetime(created_at) DESC, id DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return [self._video_row_to_dict(row, with_frames=with_frames) for row in rows]
+
+    def get_video(self, record_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM video_records WHERE id = ?", (int(record_id),)
+            ).fetchone()
+        return self._video_row_to_dict(row, with_frames=True) if row else None
+
+    def video_count(self) -> int:
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM video_records").fetchone()
+        return int(row["n"]) if row else 0
+
+    def delete_video(self, record_id: int) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM video_records WHERE id = ?", (int(record_id),))
+            return cursor.rowcount > 0
+
     # ------------------------------------------------------------------ 转换
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
@@ -150,3 +235,32 @@ class RecordStore:
             "model": row["model"],
             "created_at": row["created_at"],
         }
+
+    @staticmethod
+    def _video_row_to_dict(row: sqlite3.Row, with_frames: bool = True) -> Dict[str, Any]:
+        def _loads(text, fallback):
+            try:
+                return json.loads(text) if text else fallback
+            except (TypeError, ValueError):
+                return fallback
+
+        item = {
+            "id": int(row["id"]),
+            "video_name": row["video_name"],
+            "video_url": row["video_url"],
+            "cover": row["cover"] if "cover" in row.keys() else "",
+            "width": int(row["width"]),
+            "height": int(row["height"]),
+            "duration": float(row["duration"]),
+            "fps": float(row["fps"]),
+            "frame_count": int(row["frame_count"]),
+            "sampled_frames": int(row["sampled_frames"]),
+            "summary": _loads(row["summary"], {}),
+            "inference_ms": float(row["inference_ms"]),
+            "elapsed_ms": float(row["elapsed_ms"]),
+            "model": row["model"],
+            "created_at": row["created_at"],
+        }
+        if with_frames:
+            item["frames"] = _loads(row["frames"] if "frames" in row.keys() else "[]", [])
+        return item

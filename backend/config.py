@@ -96,6 +96,17 @@ class Config:
     max_upload_mb: int = 10
     allowed_ext: tuple = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
+    # ---------- 视频抽帧 ----------
+    video_dir: Path = BASE_DIR / "uploads" / "videos"
+    frame_dir: Path = BASE_DIR / "uploads" / "frames"
+    max_video_mb: int = 200
+    allowed_video_ext: tuple = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v", ".mpg", ".mpeg")
+    video_sample_fps: float = 1.0     # 默认每秒抽 1 帧
+    video_max_frames: int = 30        # 单次最多检测多少帧（控制等待时间）
+    video_sample_fps_limit: float = 5.0
+    video_frame_limit: int = 120      # 单次请求允许的帧数上限（前端可传大一点的值）
+    video_max_duration_s: float = 600.0
+
     # ---------- 数据库 ----------
     db_path: Path = BASE_DIR / "instance" / "detections.db"
     history_default_limit: int = 10
@@ -124,6 +135,14 @@ class Config:
         cfg.upload_dir = Path(_env_str("UPLOAD_DIR", str(cfg.upload_dir)))
         cfg.max_upload_mb = _env_int("MAX_UPLOAD_MB", cfg.max_upload_mb)
 
+        cfg.video_dir = Path(_env_str("VIDEO_DIR", str(cfg.video_dir)))
+        cfg.frame_dir = Path(_env_str("FRAME_DIR", str(cfg.frame_dir)))
+        cfg.max_video_mb = _env_int("MAX_VIDEO_MB", cfg.max_video_mb)
+        cfg.video_sample_fps = _env_float("VIDEO_SAMPLE_FPS", cfg.video_sample_fps)
+        cfg.video_max_frames = _env_int("VIDEO_MAX_FRAMES", cfg.video_max_frames)
+        cfg.video_frame_limit = _env_int("VIDEO_FRAME_LIMIT", cfg.video_frame_limit)
+        cfg.video_max_duration_s = _env_float("VIDEO_MAX_DURATION", cfg.video_max_duration_s)
+
         cfg.db_path = Path(_env_str("DB_PATH", str(cfg.db_path)))
         cfg.history_default_limit = _env_int("HISTORY_LIMIT", cfg.history_default_limit)
 
@@ -137,10 +156,16 @@ class Config:
         return self.max_upload_mb * 1024 * 1024
 
     @property
+    def max_video_bytes(self) -> int:
+        return self.max_video_mb * 1024 * 1024
+
+    @property
     def model_display_name(self) -> str:
         """只保留文件名，日志和 /api/health 里好看一点。"""
         return Path(self.model_path).name
 
     def ensure_dirs(self) -> None:
         self.upload_dir.mkdir(parents=True, exist_ok=True)
+        self.video_dir.mkdir(parents=True, exist_ok=True)
+        self.frame_dir.mkdir(parents=True, exist_ok=True)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
