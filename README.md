@@ -74,6 +74,19 @@ dataset/
 | YOLOv8n | 待补充 | 待补充 | 待补充 | 基线模型 |
 | YOLOv8s | 待补充 | 待补充 | 待补充 | 对比模型 |
 
+### 手机视角适配模型（平衡版）
+
+> 2026-12-24 已将手机视角平衡版 YOLOv8s 接入 `backend/weights/best.pt`，默认推理尺寸 `800`。
+
+| 评估口径 | 道路试点模型 | 手机平衡版 |
+| --- | ---: | ---: |
+| 手机 131 张三折 OOF mAP@0.5 | 0.6428 | **0.6672** |
+| 手机 131 张三折 OOF Recall | 0.5720 | **0.5985** |
+| 原测试集 mAP@0.5（imgsz=800） | 0.7521 | 0.7453（-0.68pp） |
+| KITTI 验证集 mAP@0.5（imgsz=800） | 0.7988 | 0.7955（-0.33pp） |
+
+手机标签为多模型候选 + 视觉复核的 AI 辅助核验版，不是独立人工双盲金标；黄灯为 0 个可确认样本、关闭交通灯仅 5 个实例，结果需结合这些局限理解。详见 [手机视角平衡版回归记录](docs/regression-phone-light.md)。
+
 ### Mosaic 消融实验
 
 > 待补充开启/关闭 Mosaic 后的 Recall 对比、柱状图和结论。
@@ -106,7 +119,7 @@ python app.py
 #    http://127.0.0.1:5000/
 ```
 
-权重：默认加载 `backend/weights/best.pt`；没有则退回官方 `yolov8n.pt`（首次自动下载）。
+权重：默认加载 `backend/weights/best.pt`，当前为**手机视角平衡版 YOLOv8s**（7 类，默认 `IMG_SIZE=800`）；原 YOLOv8s 备份在 `backend/weights/yolov8s_original_best.pt`，回退时复制成 `best.pt` 并以 `--imgsz 640` 启动。权重不入库，需从团队共享包获取；没有权重时退回官方 `yolov8n.pt`。详见 [手机视角平衡版回归记录](docs/regression-phone-light.md)。
 接口细节见 [docs/api.md](docs/api.md)，联调自检用 `python backend/smoke_test.py`。
 
 ## 团队分工
@@ -127,6 +140,7 @@ python app.py
 - [环境配置文档](docs/environment.md)（D 已完成首版，含 Windows、macOS 与 Colab）
 - [数据说明与探查方法](docs/data.md)（D 已按最终数据更新）
 - [真实数据探查报告](docs/data-report.md)（D 已完成统计、图表与划分核验）
+- [手机视角平衡版权重接入与回归记录](docs/regression-phone-light.md)（已完成，2026-12-24）
 - 需求分析与系统设计：待补充
 - 操作手册：待补充
 

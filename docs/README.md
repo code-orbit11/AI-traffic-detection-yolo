@@ -9,6 +9,7 @@
 | [API 接口文档](api.md) | B | 已完成 |
 | [换 best.pt 回归记录（YOLOv8n）](regression-best-pt.md) | B | 已完成（2026-12-17） |
 | [换 YOLOv8s 权重回归记录](regression-yolov8s.md) | B | 已完成（2026-12-18） |
+| [手机视角平衡版权重接入与回归记录](regression-phone-light.md) | 集成 | 已完成（2026-12-24） |
 | [环境配置文档](environment.md) | D | 已完成（Windows / macOS / Colab，含本机 CUDA 训练实测） |
 | [数据说明与探查方法](data.md) | D | 已按最终数据更新（含真实统计、质量发现与报告稿） |
 | [数据探查自动报告](data-report.md) | D | 已完成：12,802 张图片、395,786 个实例；含重复/泄漏核查 |

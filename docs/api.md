@@ -59,6 +59,7 @@ Content-Type: multipart/form-data
 > 换权重后字段和类型都不会变，只有 `class_name` 的文字、`model`、检测结果内容会变——这是回归测试要守住的不变量。
 > `summary.counts` / `summary.avg_confidence` 的**键**是类名，所以键名会跟着类名一起变，但类型（数量是 int、平均置信度是 float）不变。
 > 2026-12-17 换 `best.pt` 的实测记录见 [`regression-best-pt.md`](regression-best-pt.md)：22 个字段路径逐一对齐，无结构差异。
+> 2026-12-24 手机视角平衡版接入后的回归见 [`regression-phone-light.md`](regression-phone-light.md)：默认 `best.pt` 为手机平衡版，默认 `img_size=800`，接口字段完全不变。
 
 完整样例见 [`samples/detect-response.example.json`](samples/detect-response.example.json)：取自 `yolov8n.pt` 对 `frontend/assets/demo/demo-traffic.jpg` 的真实输出，
 为便于阅读只保留前 5 个目标（`summary` 已同步重算）。C 可以直接拿它调画框，字段和真实接口完全一致。
@@ -220,14 +221,22 @@ GET /api/health
 {
   "status": "ok",
   "model": {
-    "path": "backend/weights/yolov8n.pt",
-    "name": "yolov8n.pt",
+    "path": "backend/weights/best.pt",
+    "name": "best.pt",
     "loaded": true,
     "device": "cpu",
-    "img_size": 640,
+    "img_size": 800,
     "conf_threshold": 0.25,
     "iou_threshold": 0.45,
-    "classes": { "0": "person", "1": "bicycle", "2": "car" },
+    "classes": {
+      "0": "Motor Vehicle",
+      "1": "Non_motorized Vehicle",
+      "2": "Pedestrian",
+      "3": "Traffic Light-Red Light",
+      "4": "Traffic Light-Yellow Light",
+      "5": "Traffic Light-Green Light",
+      "6": "Traffic Light-Off"
+    },
     "load_seconds": 2.4,
     "error": ""
   },

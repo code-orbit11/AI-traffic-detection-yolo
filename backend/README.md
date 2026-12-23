@@ -43,13 +43,13 @@ python app.py
 首次启动如果 `backend/weights/` 里没有权重，ultralytics 会自动下载 `yolov8n.pt`（约 6MB），
 控制台会刷下载进度条，属于正常现象。
 
-**换 A 训练好的权重**：把 `best.pt` 放到 `backend/weights/best.pt`，重启即可，`config.py` 会优先加载它。
-接口结构不变，只有 `class_name` 从 COCO 英文名变成 `data.yaml` 里的 7 类中文名。
+**换 A 训练好的权重**：把 `best.pt` 放到 `backend/weights/best.pt`，重启即可，`config.py` 会优先加载它。当前 `backend/weights/best.pt` 已接入**手机视角平衡版 YOLOv8s**（7 类，默认 `IMG_SIZE=800`）；原 YOLOv8s 留在 `backend/weights/yolov8s_original_best.pt`，回退时复制成 `best.pt` 并以 `--imgsz 640` 启动。详见 [手机视角平衡版回归记录](../docs/regression-phone-light.md)。
+接口结构不变，只有 `class_name` 从 COCO 英文名变成 `data.yaml` 里的 7 类英文名（前端别名表负责显示中文）。
 
 启动参数（都等价于同名环境变量）：
 
 ```powershell
-python app.py --port 5001 --model weights/best.pt --device cpu --conf 0.35
+python app.py --port 5001 --model weights/phone_light_best.pt --imgsz 800 --device cpu --conf 0.35
 python app.py --host 0.0.0.0           # 让同局域网的其他电脑（比如答辩教室）能访问
 python app.py --no-frontend            # 只跑接口，不管前端
 ```
@@ -59,9 +59,9 @@ python app.py --no-frontend            # 只跑接口，不管前端
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `HOST` / `PORT` | `127.0.0.1` / `5000` | 监听地址与端口 |
-| `MODEL_PATH` | 自动找 `weights/best.pt` → `weights/yolov8n.pt` → `yolov8n.pt` | 权重路径 |
+| `MODEL_PATH` | 自动找 `weights/best.pt` → `weights/phone_light_best.pt` → `weights/yolov8n.pt` → `yolov8n.pt` | 权重路径 |
 | `DEVICE` | 自动（有 CUDA 用 `cuda:0`，否则 `cpu`） | 推理设备 |
-| `IMG_SIZE` | `640` | 推理输入尺寸 |
+| `IMG_SIZE` | `800` | 推理输入尺寸（手机视角平衡版权重口径；回退旧权重时用 640） |
 | `CONF_THRESHOLD` / `IOU_THRESHOLD` | `0.25` / `0.45` | 置信度与 NMS 阈值 |
 | `MAX_UPLOAD_MB` | `10` | 单张图片大小上限 |
 | `VIDEO_DIR` | `uploads/videos/` | 上传原视频落盘目录 |

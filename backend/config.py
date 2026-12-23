@@ -26,7 +26,8 @@ DEFAULT_PRETRAINED = "yolov8n.pt"
 
 # best.pt 的常见放置位置，按顺序找（A 把权重发过来，扔进 backend/weights/ 就能用）
 BEST_PT_CANDIDATES = (
-    BASE_DIR / "weights" / "best.pt",
+    BASE_DIR / "weights" / "best.pt",              # 当前默认：手机视角平衡版 YOLOv8s
+    BASE_DIR / "weights" / "phone_light_best.pt",  # 同权重显式副本，便于切换/核对
     PROJECT_ROOT / "weights" / "best.pt",
     BASE_DIR / "best.pt",
 )
@@ -85,7 +86,7 @@ class Config:
     # ---------- 模型 ----------
     model_path: str = DEFAULT_PRETRAINED
     device: str = ""            # 空字符串 = 自动（有 CUDA 用 cuda:0，否则 cpu）
-    img_size: int = 640
+    img_size: int = 800            # 与手机视角平衡版权重的 800 评估口径一致
     conf_threshold: float = 0.25
     iou_threshold: float = 0.45
     max_det: int = 300
