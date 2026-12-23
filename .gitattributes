@@ -7,3 +7,9 @@
 *.pdf binary
 *.pt binary
 *.onnx binary
+
+# 视频测试素材交给 Git LFS 托管，避免 1080p 原片把仓库历史撑大
+*.mp4 filter=lfs diff=lfs merge=lfs -text
+*.mov filter=lfs diff=lfs merge=lfs -text
+*.avi filter=lfs diff=lfs merge=lfs -text
+*.webm filter=lfs diff=lfs merge=lfs -text
