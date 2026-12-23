@@ -69,6 +69,8 @@ class VideoApiTestCase(unittest.TestCase):
             self.skipTest("当前环境无法用 OpenCV 生成测试视频")
 
     def tearDown(self):
+        # RecordStore 复用一条常驻连接，不关的话 Windows 上临时目录删不掉
+        self.app.extensions["record_store"].close()
         self.tmp.cleanup()
 
     # ------------------------------------------------------------ 工具

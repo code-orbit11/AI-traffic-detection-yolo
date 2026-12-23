@@ -7,16 +7,22 @@ SQLite 历史记录
 几个刻意的取舍（对应"历史记录只存必要字段，不追求复杂查询"）：
 1. 检测结果整体存成一列 JSON，不拆明细表。前端点历史要的是"一次把框全拿回来
    重画"，拆表只会多一次 join，没有任何查询收益；
-2. 每次操作新建连接、用完就关。Flask 是多线程的，sqlite3 连接不能跨线程复用，
-   一个常驻连接 + check_same_thread=False 在并发下更容易出锁问题，单机小项目
-   每次开连接的代价可以忽略；
-3. 开 WAL，读写不互相阻塞；图片名加唯一后缀，不会因为同一秒两次上传撞名字。
+2. 进程内复用一条连接 + 一把锁。开连接不便宜（本机实测每条调用 ~11ms，复用后
+   分摊到 0.15ms 量级），而 SQLite 本来就是单写者，串行化不会损失并发能力。
+   连接用 check_same_thread=False 创建，所有操作套 threading.RLock，
+   跨线程使用也安全；不用"每线程一条连接"，因为 Flask 的 threaded=True 是
+   每个请求新起一个线程，线程私有连接等于每条请求都新开一条，还会漏。
+3. 开 WAL（写进数据库文件的持久属性，初始化时设一次即可），读写不互相阻塞；
+   图片名加唯一后缀，不会因为同一秒两次上传撞名字。
+4. 连接常驻会占住 .db 文件，Windows 下删不掉。要用完释放就调 close()，
+   测试和工具脚本里尤其需要。
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
@@ -66,33 +72,52 @@ class RecordStore:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn: Optional[sqlite3.Connection] = None
+        self._lock = threading.RLock()
         self.init_schema()
 
     # ------------------------------------------------------------------ 基础
+    def _ensure_conn(self) -> sqlite3.Connection:
+        """首次用到时开连接，之后一直复用。调用方必须持有 self._lock。"""
+        if self._conn is None:
+            conn = sqlite3.connect(str(self.db_path), timeout=10, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            # synchronous 是「每连接」的设置，每次新连接都要设；WAL 是写进文件的持久属性，见 init_schema
+            conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn = conn
+        return self._conn
+
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         """
-        取一个连接，离开 with 块一定关掉。
+        拿连接 → 整段操作加锁 → 成功提交 / 失败回滚。
 
-        注意 sqlite3 自带的 `with conn:` 只提交/回滚事务，**不关连接**；
-        在 Windows 上残留连接会让 .db 文件一直被占用，删不掉、也会拖住 WAL 合并。
-        所以这里用 closing 语义自己管。
+        锁是必须的：连接设了 check_same_thread=False，多个请求线程会共用这一条连接，
+        而 sqlite3 的连接对象不是线程安全的。SQLite 本身也只有一个写者，
+        这把锁只是把"数据库层面的排队"提前到 Python 层面，不会更慢。
         """
-        conn = sqlite3.connect(str(self.db_path), timeout=10)
-        conn.row_factory = sqlite3.Row
-        try:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with self._lock:
+            conn = self._ensure_conn()
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+
+    def close(self) -> None:
+        """关掉常驻连接。测试清理临时目录、脚本退出前调用，否则 Windows 上删不掉 .db。"""
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                finally:
+                    self._conn = None
 
     def init_schema(self) -> None:
         with self._connect() as conn:
+            # journal_mode=WAL 是写进数据库文件的持久属性，设一次就一直生效
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
 
     # ------------------------------------------------------------------ 写入

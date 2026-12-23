@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-交通场景目标检测 —— Flask 后端（任务 B）
+交通场景目标检测 —— Flask 后端
 ===========================================================
 接口一览（详见 docs/api.md）：
 
@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import logging
 import os
 import sys
@@ -119,6 +120,9 @@ def create_app(
             )
 
     rec_store = store if store is not None else RecordStore(cfg.db_path)
+    # 连接常驻，进程退出时关掉；测试和工具脚本拿 app.extensions 里的这个对象自己 close()
+    app.extensions["record_store"] = rec_store
+    atexit.register(rec_store.close)
     logger.info("历史记录库：%s（已有 %d 条）", cfg.db_path, rec_store.count())
 
     # ------------------------------------------------------------ 统一响应处理
