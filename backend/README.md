@@ -7,14 +7,16 @@ Flask + Ultralytics YOLOv8 的推理服务：上传图片 → 校验 → 推理 
 backend/
 ├── app.py                 # Flask 应用：路由、参数校验、错误处理、静态托管、命令行入口
 ├── detector.py            # YOLOv8 封装：启动加载一次权重，请求里只推理
-├── database.py            # SQLite 历史记录（建表、写入、查询、删除）
+├── video.py               # 视频抽帧 + 逐帧检测（独立模块，不动单图链路）
+├── database.py            # SQLite 历史记录（图片表 + 视频表：建表、写入、查询、删除）
 ├── config.py              # 全部可配置项（环境变量可覆盖）
 ├── requirements.txt       # 后端依赖
 ├── smoke_test.py          # 联调自检脚本（免第三方依赖，只用标准库）
 ├── tools/make_sample.py   # 从真实服务抓一次响应，生成文档里的样例 JSON
 ├── tests/test_api.py      # 接口单测（假检测器，不需要 torch 和权重）
+├── tests/test_video.py    # 视频抽帧单测（现合成小视频，跑真实解码与抽帧）
 ├── weights/               # 放 best.pt / yolov8n.pt（*.pt 已被 .gitignore 忽略）
-├── uploads/               # 上传的原图（自动创建，不进 Git）
+├── uploads/               # 上传的原图，以及 videos/ 原视频、frames/ 抽帧图（自动创建，不进 Git）
 └── instance/              # SQLite 数据库（自动创建，不进 Git）
 ```
 
@@ -62,6 +64,12 @@ python app.py --no-frontend            # 只跑接口，不管前端
 | `IMG_SIZE` | `640` | 推理输入尺寸 |
 | `CONF_THRESHOLD` / `IOU_THRESHOLD` | `0.25` / `0.45` | 置信度与 NMS 阈值 |
 | `MAX_UPLOAD_MB` | `10` | 单张图片大小上限 |
+| `VIDEO_DIR` | `uploads/videos/` | 上传原视频落盘目录 |
+| `FRAME_DIR` | `uploads/frames/` | 抽帧图落盘目录 |
+| `MAX_VIDEO_MB` | `200` | 单个视频大小上限 |
+| `VIDEO_SAMPLE_FPS` | `1.0` | 默认每秒抽几帧（上限 5） |
+| `VIDEO_MAX_FRAMES` | `30` | 默认最多检测多少帧（硬上限 `VIDEO_FRAME_LIMIT`=120） |
+| `VIDEO_MAX_DURATION` | `600` | 视频时长上限（秒） |
 | `DB_PATH` | `instance/detections.db` | SQLite 路径 |
 | `UPLOAD_DIR` | `uploads/` | 原图落盘目录 |
 | `SERVE_FRONTEND` | `true` | 是否托管 `frontend/` |
@@ -78,7 +86,12 @@ python app.py --no-frontend            # 只跑接口，不管前端
 | GET | `/api/history?limit=10` | 最近记录（带 `detections` 和 `image_url`） |
 | GET | `/api/records/<id>` | 单条记录详情 |
 | DELETE | `/api/records/<id>` | 删除一条记录 |
+| POST | `/api/detect_video` | 上传 `video`，按间隔抽帧逐帧检测，返回每帧结果 + 全片汇总 |
+| GET | `/api/video/history?limit=5` | 最近视频检测记录（不含逐帧明细） |
+| GET | `/api/videos/<id>` | 单条视频记录详情（带 `frames`） |
+| DELETE | `/api/videos/<id>` | 删除一条视频记录 |
 | GET | `/uploads/<name>` | 历史记录里的原图 |
+| GET | `/media/videos/<path>`、`/media/frames/<path>` | 原视频与抽帧图（独立路由，目录可用环境变量指到别处） |
 
 ## 4. 数据表
 
@@ -100,11 +113,37 @@ CREATE TABLE detect_records (
 
 检测结果整体存 JSON 列而不拆明细表：前端点历史要的是"一次拿回全部框重画"，拆表只会多一次 join。
 
+视频记录同理，另建一张表（`frames` 里是每帧的检测结果 JSON 数组）：
+
+```sql
+CREATE TABLE video_records (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_name    TEXT NOT NULL,    -- 落盘文件名
+    video_url     TEXT NOT NULL,    -- /media/videos/xxx.mp4
+    cover         TEXT,             -- 第一张抽帧图，当列表缩略图
+    width         INTEGER,
+    height        INTEGER,
+    duration      REAL,
+    fps           REAL,
+    frame_count   INTEGER,          -- 原视频总帧数
+    sampled_frames INTEGER,         -- 实际抽了几帧
+    frames        TEXT NOT NULL,    -- 每帧的检测结果 JSON
+    summary       TEXT NOT NULL,    -- 全片汇总 JSON
+    inference_ms  REAL,
+    elapsed_ms    REAL,
+    model         TEXT,
+    created_at    TEXT NOT NULL
+);
+```
+
 ## 5. 测试
 
 ```powershell
 # 接口单测：假检测器，不加载权重，秒级，守的是接口契约
 python -m unittest discover -s tests -v
+
+# 视频抽帧单测：现场合成一段 32 帧 / 10FPS 的小视频，真跑解码与抽帧，约十几秒
+python -m unittest tests.test_video -v
 
 # 联调自检：需要服务已启动，会真的上传图片、验结构、验历史、验错误分支
 python smoke_test.py
@@ -130,3 +169,4 @@ python smoke_test.py -u http://127.0.0.1:5001 -i D:\pics\night.jpg
 - 单进程多线程，推理外层加了锁保证不串结果，所以并发上传会排队；答辩演示够用，不做队列化。
 - 上传原图只落盘不清理，长期跑会占空间；演示前可删掉 `uploads/` 和 `instance/detections.db` 重来。
 - 历史记录只提供"最近 N 条 + 单条详情 + 删除"，不做分页搜索——分工里的压缩取舍。
+- 视频是**抽帧**不是逐帧：默认每秒 1 帧、最多 30 帧，目的是让一次请求能在 CPU 上十几秒内返回；要更密的采样就调 `sample_fps` / `max_frames`，代价是请求更慢。抽帧图不自动清理，长期跑会攒 `uploads/frames/` 下一堆 JPG，演示前可整个目录删掉。

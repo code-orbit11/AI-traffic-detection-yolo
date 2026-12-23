@@ -177,3 +177,81 @@ curl.exe -X POST http://127.0.0.1:5000/api/detect -F "image=@E:\aihomework\test.
 3. 框出现了但位置偏 → 检查 `bbox` 是像素坐标还是归一化坐标、是否是 `[x,y,w,h]`；
 4. 统计数字和框数量不一致 → 看 `summary` 是否与 `detections` 对不上（前端以画面为准，`summary` 只作参考）；
 5. 历史点不进去 → 看 `/api/history` 是否带 `detections` 与 `image_url`。
+---
+
+## 7. 视频抽帧检测接口（2026-12-23 新增）
+
+> 这一节与后端 `docs/api.md` 的「1.1 视频抽帧检测接口」对应，字段以那边为准；这里只列前端要用的部分。
+
+### 请求
+
+```
+POST /api/detect_video
+Content-Type: multipart/form-data
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `video` | file | 是 | MP4 / AVI / MOV / MKV / WEBM / M4V / MPG / MPEG，默认 ≤ 200MB |
+| `sample_fps` | number | 否 | 每秒抽几帧，默认 1，上限 5 |
+| `max_frames` | number | 否 | 最多检测多少帧，默认 30，上限 120 |
+| `start_time` / `end_time` | number | 否 | 只处理这段区间（秒） |
+
+前端实现：`js/api.js` 的 `ApiClient.detectVideo()`，字段名与默认值取自 `js/config.js`（`VIDEO_FIELD`、`VIDEO_SAMPLE_FPS`、`VIDEO_MAX_FRAMES`、`VIDEO_TIMEOUT`）。
+
+### 成功响应（省略中间帧）
+
+```json
+{
+  "success": true,
+  "record_id": 3,
+  "video": {
+    "name": "20261223_201056_6d8fbbf1.mp4",
+    "url": "/media/videos/20261223_201056_6d8fbbf1.mp4",
+    "width": 1280, "height": 720, "fps": 10.0, "frame_count": 40,
+    "duration": 4.0, "sample_fps": 1.0, "frame_step": 10
+  },
+  "frames": [
+    {
+      "index": 0,
+      "frame_index": 0,
+      "timestamp": 0.0,
+      "time_label": "00:00",
+      "image_url": "/media/frames/20261223_201056_6d8fbbf1/frame_0001.jpg",
+      "width": 1280, "height": 720,
+      "detections": [
+        { "class_id": 0, "class_name": "Motor Vehicle", "confidence": 0.9021, "bbox": [318, 402, 486, 512] }
+      ],
+      "summary": { "total": 41, "counts": { "Motor Vehicle": 33 }, "avg_confidence": { "Motor Vehicle": 0.627 } },
+      "inference_ms": 195.7
+    }
+  ],
+  "summary": {
+    "total_sampled_frames": 4, "frames_with_targets": 4, "frames_without_targets": 0,
+    "max_objects_per_frame": 49, "avg_objects_per_frame": 45.25, "total_detections": 181,
+    "counts": { "Motor Vehicle": 134, "Non_motorized Vehicle": 19, "Pedestrian": 28 },
+    "covered_until": 3.0, "sample_fps": 1.0, "frame_step": 10, "truncated": false
+  },
+  "model": "best.pt",
+  "inference_ms": 568.1,
+  "elapsed_ms": 726.4
+}
+```
+
+要点：
+
+- `frames[].detections` 与单图接口**结构完全一致**，`bbox` 是原视频像素坐标，画框直接复用 `DetectionRenderer`；
+- `frames[].image_url` 是已落盘的抽帧图，可直接当时间轴缩略图，不用再从视频里截；
+- 前端用 `frames[].timestamp` 和 `video.url` 做联动（点缩略图 → `video.currentTime = timestamp`）；
+- `summary.counts` 的键是类名，和单图接口一样会跟着权重变。
+
+### 历史接口
+
+```
+GET    /api/video/history?limit=5   → { success, items: [ { id, video_name, video_url, cover, duration, fps, frame_count, sampled_frames, summary, created_at } ] }
+GET    /api/videos/<id>             → { success, item: { ...同上, frames: [...] } }
+DELETE /api/videos/<id>             → { success, deleted: <id> }
+```
+
+列表不带 `frames`（避免响应过大），点某条回看时再请求详情。
+`/media/frames/...`、`/media/videos/...` 是静态路由，和 `/uploads/...` 一样会带 CORS 头。
