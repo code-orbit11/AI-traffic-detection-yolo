@@ -182,6 +182,10 @@
     els.player.src = state.objectUrl;
     els.player.load();
 
+    // 先把上一个视频的结果区清掉：新视频若解码失败，也不会出现
+    // "播放器放新视频、时间轴和框还是旧视频"的错位
+    clearResultArea('正在抽帧检测，结果马上出来');
+
     startDetect(file);
   }
 
@@ -193,7 +197,7 @@
     if (window.AppUI && window.AppUI.isMock()) {
       // 离线演示里没有视频数据，直接说明而不是发一个注定失败的请求
       setBusy(false);
-      toast('离线演示只覆盖图片模式；看视频抽帧请先切回真实接口', 'warn', 5200);
+      failToIdle('离线演示只覆盖图片模式；看视频抽帧请先切回真实接口', 'warn');
       return;
     }
 
@@ -210,6 +214,8 @@
       if (seq !== state.seq) return;
       state.result = result;
       renderResult();
+      // 新记录已经进库，顺手刷一下「最近视频检测」，否则要手动点刷新才看得到
+      loadHistory(false);
       var s = result.summary;
       toast(
         '视频检测完成：抽帧 ' + result.frames.length + ' 张，' + s.framesWithTargets +
@@ -222,7 +228,7 @@
     }).catch(function (err) {
       if (seq !== state.seq) return;
       if (err && err.name === 'AbortError') return;
-      toast((err && err.message) || '视频检测失败，请检查后端服务是否启动', 'error', 7000);
+      failToIdle((err && err.message) || '视频检测失败，请检查后端服务是否启动');
     }).then(function () {
       if (seq !== state.seq) return;
       state.controller = null;
@@ -348,6 +354,7 @@
     renderer.setData(f.detections);
     updateFrameMeta(f);
     updateActiveThumb();
+    renderChartMarker();
     if (!opts || opts.seek !== false) seekVideo(f.timestamp);
   }
 
@@ -396,7 +403,11 @@
   function seekVideo(ts) {
     var p = els.player;
     if (!p || !p.getAttribute('src') || !isFinite(ts)) return;
-    if (Math.abs((p.currentTime || 0) - ts) < 0.35) return;
+    // 容差必须小于抽帧间隔：每秒 3 帧时帧间隔只有 0.333s，固定 0.35 会把相邻帧当成
+    // "已经在目标时间"直接跳过，点了缩略图但画面不跳。
+    var sampleFps = (state.result && state.result.video && state.result.video.sampleFps) || 1;
+    var tol = Math.max(0.02, Math.min(0.2, 0.4 / sampleFps));
+    if (Math.abs((p.currentTime || 0) - ts) < tol) return;
     try { p.currentTime = ts; } catch (e) { /* 元数据还没加载完，忽略 */ }
   }
 
@@ -420,7 +431,7 @@
 
   function renderChart() {
     var frames = state.result ? state.result.frames : [];
-    if (!frames.length) { els.chart.innerHTML = ''; els.chartLegend.innerHTML = ''; return; }
+    if (!frames.length) { els.chart.innerHTML = ''; els.chartLegend.innerHTML = ''; state.chart = null; return; }
 
     var stats = frames.map(function (f) { return classCounts(f.detections); });
     var series = [];
@@ -437,6 +448,7 @@
 
     if (!series.length) {
       els.chart.innerHTML = '<p class="empty">这段视频的抽帧里没有检出任何目标</p>';
+      state.chart = null;
       return;
     }
 
@@ -486,11 +498,13 @@
       }
     });
 
-    // 当前选中帧的竖线，和上面的画面联动
+    // 当前选中帧的竖线，和上面的画面联动。
+    // 几何信息存到 state.chart，切帧时由 renderChartMarker() 只挪这根线，不重画整张 SVG。
+    state.chart = { padT: padT, padL: padL, plotW: plotW, plotH: plotH, maxT: maxT };
     var active = state.result.frames[state.activeIndex];
     if (active) {
       var ax = X(active.timestamp);
-      parts.push('<line x1="' + ax.toFixed(1) + '" y1="' + padT + '" x2="' + ax.toFixed(1) + '" y2="' + (padT + plotH) + '" stroke="#2563eb" stroke-dasharray="3 3" stroke-width="1.2"/>');
+      parts.push('<line class="chart-active" x1="' + ax.toFixed(1) + '" y1="' + padT + '" x2="' + ax.toFixed(1) + '" y2="' + (padT + plotH) + '" stroke="#2563eb" stroke-dasharray="3 3" stroke-width="1.2"/>');
     }
 
     // 坐标轴
@@ -498,6 +512,21 @@
     parts.push('</svg>');
 
     els.chart.innerHTML = parts.join('');
+  }
+
+  /** 只更新折线图上「当前帧」那根虚线，切帧时调用，不重画整张图 */
+  function renderChartMarker() {
+    if (!state.chart || !state.result || !state.result.frames.length) return;
+    var svg = els.chart.querySelector('svg');
+    if (!svg) return;
+    var line = svg.querySelector('.chart-active');
+    var f = state.result.frames[state.activeIndex];
+    if (!line || !f) return;
+    var x = state.chart.maxT
+      ? state.chart.padL + (f.timestamp / state.chart.maxT) * state.chart.plotW
+      : state.chart.padL;
+    line.setAttribute('x1', x.toFixed(1));
+    line.setAttribute('x2', x.toFixed(1));
   }
 
   /* ============================ 统计面板 ============================ */
@@ -593,6 +622,44 @@
     }
   }
 
+  /**
+   * 只清结果区（抽帧图、时间轴、图表、概览、统计），不动播放器和文件。
+   * 换新视频时先清它，旧结果就不会和新视频混在一起。
+   */
+  function clearResultArea(hint) {
+    state.result = null;
+    state.activeIndex = 0;
+    state.chart = null;
+
+    els.frame.removeAttribute('src');
+    renderer.clear();
+    els.frameMeta.textContent = '';
+    els.strip.innerHTML = '';
+    els.chart.innerHTML = '';
+    els.chartLegend.innerHTML = '';
+    els.badge.textContent = '—';
+    els.frameCount.textContent = '0 / 0 帧';
+    els.summary.innerHTML = '<p class="empty">' + (hint || '上传视频后显示时长、抽帧数与目标总量') + '</p>';
+    els.btnExport.disabled = true;
+    if (window.AppUI) window.AppUI.renderStats([], 0, false);
+  }
+
+  /** 新视频检测失败：播放器和结果区一起退回「未检测」，让用户直接重选一个 */
+  function failToIdle(msg, kind) {
+    clearResultArea(msg);
+    if (state.objectUrl) { URL.revokeObjectURL(state.objectUrl); state.objectUrl = null; }
+    state.file = null;
+
+    els.player.pause();
+    els.player.removeAttribute('src');
+    els.player.load();
+    els.result.hidden = true;
+    els.dropZone.hidden = false;
+    els.btnReset.disabled = true;
+    els.btnExport.disabled = true;
+    toast(msg, kind || 'error', 7000);
+  }
+
   function reset() {
     if (state.busy) { toast('正在检测中，请等本次结果返回后再清空', 'warn'); return; }
     cancelPending();
@@ -670,6 +737,8 @@
     handleFiles: handleFiles,
     setThreshold: function (v) { if (renderer) renderer.setThreshold(v); },
     toggleClass: function (key) { if (renderer) renderer.toggleClass(key); },
+    // 统计面板要按「当前模式的渲染器」判断哪类被隐藏，app.js 的 renderStats 通过这个函数来问
+    isHidden: function (key) { return !!(renderer && renderer.isHidden(key)); },
     isBusy: function () { return state.busy; },
     reset: reset
   };

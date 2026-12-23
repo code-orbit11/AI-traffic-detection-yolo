@@ -480,6 +480,19 @@
   }
 
   /* ============================ 统计面板 ============================ */
+  /**
+   * 「这一行是不是被隐藏了」要问当前模式对应的渲染器：
+   * 图片模式问 app.js 自己的 renderer，视频模式问 video.js 里那份 renderer。
+   * 之前这里写死 renderer.isHidden，结果视频里点类别框消失了、统计行却不变灰；
+   * 反过来图片模式隐藏过某类，切到视频模式统计行还会显示成已隐藏。
+   */
+  function hiddenOf(key) {
+    if (mode === 'video' && window.VideoMode && window.VideoMode.isHidden) {
+      return window.VideoMode.isHidden(key);
+    }
+    return renderer.isHidden(key);
+  }
+
   function renderStats(items, totalOverride, hasResult) {
     var list = $('statsList');
     items = items || [];
@@ -515,7 +528,7 @@
     TC.list.forEach(function (def) {
       var a = agg[def.id] || { count: 0, confSum: 0 };
       var avg = a.count ? a.confSum / a.count : 0;
-      var hidden = renderer.isHidden(def.id);
+      var hidden = hiddenOf(def.id);
       html += rowHtml(def.id, def.zh, def.color, a.count, avg, hidden);
     });
     if (unknown.length) {
